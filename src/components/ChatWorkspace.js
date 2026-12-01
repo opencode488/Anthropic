@@ -1,0 +1,765 @@
+'use client';
+
+import React, { useState, useCallback, useRef, useEffect } from 'react';
+import Link from 'next/link';
+import {
+  SquarePen,
+  Trash2,
+  X,
+  MessageSquare,
+  Search,
+  SlidersHorizontal,
+  PanelLeft,
+  Plus,
+  Settings,
+  Globe,
+  HelpCircle,
+  Brain,
+  LogOut,
+  ChevronDown,
+  ChevronRight,
+  Monitor,
+  Shield,
+} from 'lucide-react';
+import ModelSelector from '@/components/ModelSelector';
+import ChatBox from '@/components/ChatBox';
+import SettingsModal from '@/components/SettingsModal';
+import AnthropicLogo from '@/components/AnthropicLogo';
+import { resolveInitialSelection, formatModelDisplayName } from '@/lib/modelSelection';
+
+const ACTIVE_CHAT_STORAGE_KEY = 'agent_ai_active_chat_id';
+const BACKUP_STORAGE_KEY = 'agent_ai_chat_backup';
+const ACTIVE_CHAT_COOKIE = 'agent_ai_chat_id';
+
+function setActiveChatPersistence(chatId) {
+  try {
+    if (chatId) {
+      localStorage.setItem(ACTIVE_CHAT_STORAGE_KEY, chatId);
+      document.cookie = `${ACTIVE_CHAT_COOKIE}=${encodeURIComponent(chatId)}; path=/; max-age=2592000; samesite=lax`;
+    } else {
+      localStorage.removeItem(ACTIVE_CHAT_STORAGE_KEY);
+      document.cookie = `${ACTIVE_CHAT_COOKIE}=; path=/; max-age=0; samesite=lax`;
+    }
+  } catch {
+    // Ignore storage quota/cookie errors
+  }
+}
+
+function saveLocalBackup(chatId, messages) {
+  try {
+    localStorage.setItem(
+      BACKUP_STORAGE_KEY,
+      JSON.stringify({ id: chatId || null, messages, updatedAt: Date.now() })
+    );
+  } catch {
+    // Ignore storage quota errors for large attachments
+  }
+}
+
+function formatChatTime(isoString) {
+  if (!isoString) return '';
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString([], {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+export default function ChatWorkspace({
+  initialModelsData = null,
+  initialChats = [],
+  initialActiveChat = null,
+  initialSettings = null,
+  initialMemories = [],
+  initialQuota = null,
+  authInfo = null,
+}) {
+  const defaultSelection = resolveInitialSelection(initialModelsData);
+  const availableModelsSet = new Set(
+    (initialModelsData?.providers?.[defaultSelection.provider]?.models || []).map((m) => m.id)
+  );
+  const restoredModel =
+    initialActiveChat?.model && availableModelsSet.has(initialActiveChat.model)
+      ? initialActiveChat.model
+      : defaultSelection.model;
+
+  const [selectedProvider, setSelectedProvider] = useState(
+    initialActiveChat?.provider || defaultSelection.provider
+  );
+  const [selectedModel, setSelectedModel] = useState(restoredModel);
+  const [activeChatId, setActiveChatId] = useState(initialActiveChat?.id || null);
+  const [messages, setMessages] = useState(initialActiveChat?.messages || []);
+  const [chats, setChats] = useState(initialChats);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const [chatSearch, setChatSearch] = useState('');
+  const [loadingChatId, setLoadingChatId] = useState(null);
+
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState('settings');
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false);
+  const [languageMenuOpen, setLanguageMenuOpen] = useState(false);
+  const [settings, setSettings] = useState(
+    initialSettings || {
+      systemPrompt: '',
+      language: 'auto',
+      temperature: 0.7,
+      maxTokens: 4096,
+      toolsEnabled: true,
+      webSearchEnabled: true,
+      memoryEnabled: true,
+    }
+  );
+  const [memories, setMemories] = useState(initialMemories);
+  const [quota, setQuota] = useState(initialQuota);
+
+  const activeChatIdRef = useRef(initialActiveChat?.id || null);
+  const saveChainRef = useRef(Promise.resolve());
+  const profileMenuRef = useRef(null);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
+  useEffect(() => {
+    function handleOutsideProfile(e) {
+      if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
+        setProfileMenuOpen(false);
+        setLanguageMenuOpen(false);
+      }
+    }
+    document.addEventListener('pointerdown', handleOutsideProfile);
+    return () => document.removeEventListener('pointerdown', handleOutsideProfile);
+  }, []);
+
+  useEffect(() => {
+    function handleSettingsShortcut(e) {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key === ',') {
+        e.preventDefault();
+        setProfileMenuOpen(false);
+        setSettingsTab('settings');
+        setSettingsOpen(true);
+      }
+    }
+    window.addEventListener('keydown', handleSettingsShortcut);
+    return () => window.removeEventListener('keydown', handleSettingsShortcut);
+  }, []);
+
+  const handleSelectionChange = useCallback(({ provider, model }) => {
+    setSelectedProvider(provider);
+    setSelectedModel(model);
+  }, []);
+
+  const refreshChatsList = useCallback(async () => {
+    try {
+      const res = await fetch('/api/chats');
+      if (res.ok) {
+        const json = await res.json();
+        setChats(json.chats || []);
+      }
+    } catch {
+      // Ignore transient list errors
+    }
+  }, []);
+
+  const refreshMemories = useCallback(async () => {
+    try {
+      const res = await fetch('/api/memory');
+      if (res.ok) {
+        const json = await res.json();
+        setMemories(json.memories || []);
+      }
+    } catch {
+      // Ignore transient memory refresh errors
+    }
+  }, []);
+
+  const handlePersistMessages = useCallback(
+    (updatedMessages, meta) => {
+      saveLocalBackup(activeChatIdRef.current, updatedMessages);
+
+      saveChainRef.current = saveChainRef.current.then(async () => {
+        try {
+          const currentId = activeChatIdRef.current;
+          const url = currentId ? `/api/chats/${encodeURIComponent(currentId)}` : '/api/chats';
+          const method = currentId ? 'PUT' : 'POST';
+
+          const res = await fetch(url, {
+            method,
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              provider: meta?.provider || selectedProvider,
+              model: meta?.model || selectedModel,
+              messages: updatedMessages,
+            }),
+          });
+
+          if (!res.ok) return;
+          const { chat } = await res.json();
+          if (chat?.id) {
+            activeChatIdRef.current = chat.id;
+            setActiveChatId(chat.id);
+            setActiveChatPersistence(chat.id);
+            saveLocalBackup(chat.id, updatedMessages);
+
+            const summary = {
+              id: chat.id,
+              title: chat.title,
+              provider: chat.provider,
+              model: chat.model,
+              createdAt: chat.createdAt,
+              updatedAt: chat.updatedAt,
+              messageCount: chat.messages?.length || updatedMessages.length,
+            };
+
+            setChats((prev) => [summary, ...prev.filter((c) => c.id !== chat.id)]);
+          }
+        } catch (err) {
+          console.error('Failed to persist chat to server:', err);
+        }
+      });
+
+      return saveChainRef.current;
+    },
+    [selectedProvider, selectedModel]
+  );
+
+  const handleNewChat = useCallback(() => {
+    activeChatIdRef.current = null;
+    setActiveChatId(null);
+    setMessages([]);
+    setActiveChatPersistence(null);
+    saveLocalBackup(null, []);
+    setMobileSidebarOpen(false);
+  }, []);
+
+  const handleSelectChat = useCallback(
+    async (chatId) => {
+      if (!chatId || loadingChatId) return;
+      setLoadingChatId(chatId);
+      try {
+        const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`);
+        if (!res.ok) return;
+        const { chat } = await res.json();
+        if (chat) {
+          activeChatIdRef.current = chat.id;
+          setActiveChatId(chat.id);
+          setMessages(chat.messages || []);
+          setActiveChatPersistence(chat.id);
+
+          if (chat.model) {
+            setSelectedModel(chat.model);
+          }
+          if (chat.provider) {
+            setSelectedProvider(chat.provider);
+          }
+          setMobileSidebarOpen(false);
+        }
+      } catch (err) {
+        console.error('Failed to load chat:', err);
+      } finally {
+        setLoadingChatId(null);
+      }
+    },
+    [loadingChatId]
+  );
+
+  const handleDeleteChat = useCallback(async (e, chatId) => {
+    e.stopPropagation();
+    try {
+      const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
+        method: 'DELETE',
+      });
+      if (!res.ok) return;
+
+      setChats((prev) => prev.filter((c) => c.id !== chatId));
+      if (activeChatIdRef.current === chatId) {
+        activeChatIdRef.current = null;
+        setActiveChatId(null);
+        setMessages([]);
+        setActiveChatPersistence(null);
+        saveLocalBackup(null, []);
+      }
+    } catch (err) {
+      console.error('Failed to delete chat:', err);
+    }
+  }, []);
+
+  const handleSaveSettings = useCallback(async (nextSettings) => {
+    const res = await fetch('/api/settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(nextSettings),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      setSettings(json.settings);
+    }
+  }, []);
+
+  const handleAddMemory = useCallback(async (fact) => {
+    const res = await fetch('/api/memory', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fact }),
+    });
+    if (res.ok) {
+      const json = await res.json();
+      setMemories(json.memories || []);
+    }
+  }, []);
+
+  const handleDeleteMemory = useCallback(async (id) => {
+    const res = await fetch(`/api/memory?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    if (res.ok) {
+      const json = await res.json();
+      setMemories(json.memories || []);
+    }
+  }, []);
+
+  const handleClearMemories = useCallback(async () => {
+    const res = await fetch('/api/memory', { method: 'DELETE' });
+    if (res.ok) {
+      setMemories([]);
+    }
+  }, []);
+
+  const handleLogout = useCallback(async () => {
+    await fetch('/api/auth', { method: 'DELETE' });
+    window.location.reload();
+  }, []);
+
+  const filteredChats = chats.filter((c) => {
+    const q = chatSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      (c.title || '').toLowerCase().includes(q) ||
+      (c.model || '').toLowerCase().includes(q)
+    );
+  });
+
+  return (
+    <div className="app-shell">
+      {mobileSidebarOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={() => setMobileSidebarOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`sidebar-nav ${desktopSidebarOpen ? 'desktop-open' : 'desktop-closed'} ${
+          mobileSidebarOpen ? 'mobile-open' : ''
+        }`}
+        aria-label="Anthropic navigation sidebar"
+      >
+        <div className="sidebar-brand-row">
+          <div className="sidebar-brand">
+            <AnthropicLogo size={20} />
+            <span className="sidebar-brand-name">Anthropic</span>
+          </div>
+
+          <button
+            type="button"
+            className="icon-ghost-btn sidebar-collapse-desktop"
+            onClick={() => setDesktopSidebarOpen(false)}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+          >
+            <PanelLeft size={15} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-ghost-btn sidebar-close-mobile"
+            onClick={() => setMobileSidebarOpen(false)}
+            title="Close sidebar"
+            aria-label="Close sidebar"
+          >
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="sidebar-actions">
+          <button
+            type="button"
+            className="sidebar-new-chat-btn"
+            onClick={handleNewChat}
+          >
+            <Plus size={15} />
+            <span>New chat</span>
+          </button>
+
+          <div className="sidebar-search-box">
+            <Search size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+            <input
+              type="text"
+              value={chatSearch}
+              onChange={(e) => setChatSearch(e.target.value)}
+              placeholder="Search chats..."
+            />
+          </div>
+        </div>
+
+        <div className="sidebar-section-label">Recents</div>
+
+        <div className="sidebar-chat-list">
+          {filteredChats.length === 0 ? (
+            <div className="history-empty">
+              {chats.length === 0
+                ? 'No saved conversations yet.'
+                : 'No matching chats found.'}
+            </div>
+          ) : (
+            filteredChats.map((chat) => (
+              <div
+                key={chat.id}
+                role="button"
+                tabIndex={0}
+                className={`history-item ${activeChatId === chat.id ? 'active' : ''}`}
+                onClick={() => handleSelectChat(chat.id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    handleSelectChat(chat.id);
+                  }
+                }}
+              >
+                <MessageSquare
+                  size={13}
+                  style={{ color: 'var(--text-secondary)', flexShrink: 0, marginTop: '3px' }}
+                />
+                <div className="history-item-body">
+                  <div className="history-item-title">
+                    {loadingChatId === chat.id ? 'Loading...' : chat.title}
+                  </div>
+                  <div className="history-item-meta">
+                    <span>{formatModelDisplayName(chat.model) || 'Model'}</span>
+                    <span>{formatChatTime(chat.updatedAt)}</span>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="history-delete-btn"
+                  onClick={(e) => handleDeleteChat(e, chat.id)}
+                  title="Delete chat"
+                  aria-label={`Delete ${chat.title}`}
+                >
+                  <Trash2 size={13} />
+                </button>
+              </div>
+            ))
+          )}
+        </div>
+
+        <div className="sidebar-footer" ref={profileMenuRef}>
+          {profileMenuOpen && (
+            <div className="profile-menu-popover" role="menu">
+              <div className="profile-menu-header">
+                {authInfo?.userName || 'Workspace'}
+                {authInfo?.expiresAt
+                  ? ` · Exp ${new Date(authInfo.expiresAt).toLocaleDateString('id-ID', {
+                      day: '2-digit',
+                      month: 'short',
+                    })}`
+                  : ''}
+              </div>
+              {quota && !quota.unlimited && (
+                <div className="profile-quota-line">
+                  Kuota hari ini: <strong>{quota.remaining}</strong> / {quota.limit} prompt
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="plus-menu-item"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  setLanguageMenuOpen(false);
+                  refreshMemories();
+                  setSettingsTab('settings');
+                  setSettingsOpen(true);
+                }}
+              >
+                <span className="plus-menu-left">
+                  <Settings size={15} />
+                  <span>Settings</span>
+                </span>
+                <span className="plus-menu-shortcut">Ctrl+Shift+,</span>
+              </button>
+
+              <button
+                type="button"
+                className="plus-menu-item"
+                onClick={() => setLanguageMenuOpen((prev) => !prev)}
+              >
+                <span className="plus-menu-left">
+                  <Globe size={15} />
+                  <span>Language</span>
+                </span>
+                <span className="profile-lang-badge">
+                  {(settings.language || 'auto').toUpperCase()}
+                </span>
+              </button>
+
+              {languageMenuOpen && (
+                <div className="profile-lang-pills">
+                  {[
+                    { id: 'auto', label: 'Auto' },
+                    { id: 'id', label: 'Indonesia' },
+                    { id: 'en', label: 'English' },
+                  ].map((lang) => (
+                    <button
+                      key={lang.id}
+                      type="button"
+                      className={`profile-lang-btn ${
+                        (settings.language || 'auto') === lang.id ? 'active' : ''
+                      }`}
+                      onClick={() => {
+                        handleSaveSettings({ language: lang.id });
+                        setLanguageMenuOpen(false);
+                      }}
+                    >
+                      {lang.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                className="plus-menu-item"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  setLanguageMenuOpen(false);
+                  setSettingsTab('help');
+                  setSettingsOpen(true);
+                }}
+              >
+                <span className="plus-menu-left">
+                  <HelpCircle size={15} />
+                  <span>Get help</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="plus-menu-item"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  setLanguageMenuOpen(false);
+                  refreshMemories();
+                  setSettingsTab('memory');
+                  setSettingsOpen(true);
+                }}
+              >
+                <span className="plus-menu-left">
+                  <Brain size={15} />
+                  <span>Memory ({memories.length})</span>
+                </span>
+                <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+              </button>
+
+              {authInfo?.role === 'admin' && (
+                <>
+                  <div className="plus-menu-divider" />
+                  <Link
+                    href="/admin"
+                    className="plus-menu-item"
+                    onClick={() => setProfileMenuOpen(false)}
+                  >
+                    <span className="plus-menu-left">
+                      <Shield size={15} style={{ color: 'var(--accent-coral)' }} />
+                      <span>Admin Panel</span>
+                    </span>
+                    <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+                  </Link>
+                </>
+              )}
+
+              <div className="plus-menu-divider" />
+
+              <button
+                type="button"
+                className="plus-menu-item"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  handleLogout();
+                }}
+              >
+                <span className="plus-menu-left">
+                  <LogOut size={15} />
+                  <span>Log out</span>
+                </span>
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className={`profile-trigger-btn ${profileMenuOpen ? 'active' : ''}`}
+            onClick={() => {
+              setProfileMenuOpen((prev) => !prev);
+              setLanguageMenuOpen(false);
+            }}
+            aria-expanded={profileMenuOpen}
+            aria-label="Open profile menu"
+          >
+            <span className="sidebar-user-avatar">
+              {(authInfo?.userName || 'W').slice(0, 1).toUpperCase()}
+            </span>
+            <span className="profile-trigger-meta">
+              <span className="sidebar-user-name">
+                {authInfo?.userName || 'Workspace'}
+              </span>
+              <span className="profile-plan-tag">
+                {authInfo?.role === 'admin'
+                  ? '· Admin'
+                  : quota && !quota.unlimited
+                    ? `· ${quota.remaining}/${quota.limit}`
+                    : authInfo?.authRequired
+                      ? '· Member'
+                      : '· Free'}
+              </span>
+            </span>
+            <ChevronDown size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+          </button>
+
+          <button
+            type="button"
+            className="icon-ghost-btn"
+            onClick={() => {
+              refreshMemories();
+              setSettingsTab('settings');
+              setSettingsOpen(true);
+            }}
+            title="AI Settings & Memory"
+            aria-label="AI Settings and Memory"
+          >
+            <Monitor size={14} />
+          </button>
+        </div>
+      </aside>
+
+      <div className="workspace-main">
+        <header className={`top-bar ${messages.length > 0 ? 'with-border' : ''}`}>
+          <div className="top-bar-left">
+            {!desktopSidebarOpen && (
+              <>
+                <button
+                  type="button"
+                  className="icon-ghost-btn sidebar-open-desktop"
+                  onClick={() => {
+                    setDesktopSidebarOpen(true);
+                    refreshChatsList();
+                  }}
+                  title="Open sidebar"
+                  aria-label="Open sidebar"
+                >
+                  <PanelLeft size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-ghost-btn sidebar-open-desktop"
+                  onClick={handleNewChat}
+                  disabled={messages.length === 0 && !activeChatId}
+                  title="New chat"
+                  aria-label="New chat"
+                >
+                  <SquarePen size={15} />
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              className="icon-ghost-btn sidebar-open-mobile"
+              onClick={() => {
+                setMobileSidebarOpen(true);
+                refreshChatsList();
+              }}
+              title="Open sidebar"
+              aria-label="Open sidebar"
+            >
+              <PanelLeft size={16} />
+            </button>
+
+            <button
+              type="button"
+              className="icon-ghost-btn sidebar-open-mobile"
+              onClick={handleNewChat}
+              disabled={messages.length === 0 && !activeChatId}
+              title="New chat"
+              aria-label="New chat"
+            >
+              <SquarePen size={15} />
+            </button>
+          </div>
+
+          <div className="top-bar-right">
+            <ModelSelector
+              initialData={initialModelsData}
+              selectedProvider={selectedProvider}
+              selectedModel={selectedModel}
+              onSelectionChange={handleSelectionChange}
+            />
+
+            <button
+              type="button"
+              className="icon-ghost-btn"
+              onClick={() => {
+                refreshMemories();
+                setSettingsOpen(true);
+              }}
+              title="AI Settings & Memory"
+              aria-label="AI Settings and Memory"
+            >
+              <SlidersHorizontal size={15} />
+              <span className="new-chat-label">Settings</span>
+            </button>
+          </div>
+        </header>
+
+        <SettingsModal
+          key={`${settingsOpen ? 'open' : 'closed'}-${settingsTab}`}
+          isOpen={settingsOpen}
+          initialTab={settingsTab}
+          onClose={() => setSettingsOpen(false)}
+          settings={settings}
+          onSaveSettings={handleSaveSettings}
+          memories={memories}
+          onAddMemory={handleAddMemory}
+          onDeleteMemory={handleDeleteMemory}
+          onClearMemories={handleClearMemories}
+          authInfo={authInfo}
+          onLogout={handleLogout}
+        />
+
+        <main className="main-stage">
+          <ChatBox
+            provider={selectedProvider}
+            model={selectedModel}
+            messages={messages}
+            onMessagesChange={setMessages}
+            onPersistMessages={handlePersistMessages}
+            onNewChat={handleNewChat}
+            onMemoryUpdated={refreshMemories}
+            onQuotaUpdated={setQuota}
+            settings={settings}
+            onUpdateSettings={handleSaveSettings}
+            onOpenSettings={() => {
+              refreshMemories();
+              setSettingsTab('settings');
+              setSettingsOpen(true);
+            }}
+          />
+        </main>
+      </div>
+    </div>
+  );
+}

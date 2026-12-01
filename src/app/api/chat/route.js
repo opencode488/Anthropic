@@ -1,0 +1,173 @@
+import { NextResponse } from 'next/server';
+import OpenAIProvider from '../../../providers/openai/OpenAIProvider.js';
+import AnthropicProvider from '../../../providers/anthropic/AnthropicProvider.js';
+import { getAuthContext } from '../../../lib/auth.js';
+import { checkRateLimit, getClientIp } from '../../../lib/rateLimit.js';
+import { consumePromptQuota } from '../../../lib/quotaStore.js';
+import { getSettings } from '../../../lib/settingsStore.js';
+import { listMemories } from '../../../lib/memoryStore.js';
+import {
+  getAgentToolDefinitions,
+  executeAgentTool,
+} from '../../../lib/agentTools.js';
+
+export async function POST(request) {
+  try {
+    const auth = await getAuthContext();
+    if (!auth.authenticated) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const clientIp = getClientIp(request);
+    const rate = checkRateLimit(`${auth.userId}:${clientIp}`, {
+      limit: 30,
+      windowMs: 60000,
+    });
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: `Rate limit exceeded. Try again in ${rate.retryAfterSec}s.` },
+        { status: 429 }
+      );
+    }
+
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > 6 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Request payload too large' }, { status: 413 });
+    }
+
+    const body = await request.json();
+    const { provider, model, messages } = body || {};
+
+    if (!provider || !model || !Array.isArray(messages) || messages.length === 0) {
+      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+    }
+
+    if (messages.length > 100) {
+      return NextResponse.json({ error: 'Too many messages in conversation' }, { status: 400 });
+    }
+
+    let aiProvider;
+    if (provider.toLowerCase() === 'openai') {
+      aiProvider = new OpenAIProvider();
+    } else if (provider.toLowerCase() === 'anthropic') {
+      aiProvider = new AnthropicProvider();
+    } else {
+      return NextResponse.json({ error: 'Unsupported provider' }, { status: 400 });
+    }
+
+    if (!aiProvider.validateConnection()) {
+      return NextResponse.json({ error: 'Provider not configured' }, { status: 403 });
+    }
+
+    const quota = await consumePromptQuota(auth.userId, auth.dailyLimit, auth.role);
+    if (!quota.allowed) {
+      return NextResponse.json(
+        {
+          error: `Kuota harian tercapai (${quota.used}/${quota.limit} prompt hari ini). Reset pukul 00:00 WIB.`,
+        },
+        { status: 429 }
+      );
+    }
+
+    const [settings, memories] = await Promise.all([
+      getSettings(auth.userId),
+      listMemories(auth.userId),
+    ]);
+
+    const systemBlocks = [];
+    if (settings.language === 'id') {
+      systemBlocks.push('Always respond in natural Indonesian (Bahasa Indonesia).');
+    } else if (settings.language === 'en') {
+      systemBlocks.push('Always respond in English.');
+    }
+    if (settings.systemPrompt) {
+      systemBlocks.push(`User Custom Instructions:\n${settings.systemPrompt}`);
+    }
+    if (settings.memoryEnabled && memories.length > 0) {
+      const memoryLines = memories.slice(0, 25).map((m) => `- ${m.fact}`).join('\n');
+      systemBlocks.push(
+        `User Long-Term Memory (persisted across conversations):\n${memoryLines}`
+      );
+    }
+    if (settings.toolsEnabled && settings.memoryEnabled) {
+      systemBlocks.push(
+        'When the user shares durable personal preferences, names, goals, or asks you to remember something, call save_memory.'
+      );
+    }
+
+    const existingSystemMessages = messages.filter((m) => m.role === 'system');
+    const nonSystemMessages = messages.filter((m) => m.role !== 'system');
+    for (const sysMsg of existingSystemMessages) {
+      if (typeof sysMsg.content === 'string' && sysMsg.content.trim()) {
+        systemBlocks.push(sysMsg.content.trim());
+      }
+    }
+
+    const finalMessages =
+      systemBlocks.length > 0
+        ? [{ role: 'system', content: systemBlocks.join('\n\n') }, ...nonSystemMessages]
+        : nonSystemMessages;
+
+    const tools = settings.toolsEnabled
+      ? getAgentToolDefinitions({
+          webSearchEnabled: settings.webSearchEnabled,
+          memoryEnabled: settings.memoryEnabled,
+        })
+      : [];
+
+    const stream = await aiProvider.streamMessage(finalMessages, model, {
+      temperature: settings.temperature,
+      maxTokens: settings.maxTokens,
+      signal: request.signal,
+      tools,
+      executeTool: (name, args) =>
+        executeAgentTool(name, args, {
+          userId: auth.userId,
+          webSearchEnabled: settings.webSearchEnabled,
+          memoryEnabled: settings.memoryEnabled,
+        }),
+    });
+
+    const readableStream = new ReadableStream({
+      async start(controller) {
+        const encoder = new TextEncoder();
+        try {
+          for await (const chunk of stream) {
+            if (chunk) {
+              controller.enqueue(encoder.encode(chunk));
+            }
+          }
+        } catch (error) {
+          if (error?.name !== 'AbortError') {
+            console.error('Streaming error:', error);
+            controller.enqueue(
+              encoder.encode('\n\n[Service temporarily unavailable. Please try again.]')
+            );
+          }
+        } finally {
+          controller.close();
+        }
+      },
+    });
+
+    return new Response(readableStream, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Transfer-Encoding': 'chunked',
+        ...(quota.unlimited
+          ? {}
+          : {
+              'X-Quota-Used': String(quota.used),
+              'X-Quota-Limit': String(quota.limit),
+              'X-Quota-Remaining': String(quota.remaining),
+            }),
+      },
+    });
+  } catch (error) {
+    console.error('Chat API Error:', error);
+    return NextResponse.json(
+      { error: 'Failed to process chat request' },
+      { status: 500 }
+    );
+  }
+}

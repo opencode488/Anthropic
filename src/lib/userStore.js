@@ -1,0 +1,306 @@
+import crypto from 'crypto';
+import { getSupabaseAdmin, isSupabaseConfigured } from './supabaseAdmin.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isUuid(value) {
+  return typeof value === 'string' && UUID_RE.test(value);
+}
+
+export function shouldUseSupabase(userId) {
+  return isSupabaseConfigured() && isUuid(userId);
+}
+
+export function generateUserToken() {
+  return `tok_${crypto.randomBytes(18).toString('hex')}`;
+}
+
+export function hashToken(token) {
+  return crypto.createHash('sha256').update(String(token || '').trim()).digest('hex');
+}
+
+export function buildTokenPreview(token) {
+  const s = String(token || '').trim();
+  if (s.length <= 12) return `${s.slice(0, 4)}••••`;
+  return `${s.slice(0, 8)}••••${s.slice(-4)}`;
+}
+
+export function isUserExpired(user) {
+  if (!user?.expires_at) return false;
+  return new Date(user.expires_at).getTime() <= Date.now();
+}
+
+export async function authenticateUserCredentials(rawUsername, rawPassword) {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase belum dikonfigurasi di .env.local');
+  }
+  const cleanedUsername = String(rawUsername || '').trim().toLowerCase();
+  const cleanedToken = String(rawPassword || '').trim();
+  if (!cleanedUsername || !cleanedToken) {
+    return { ok: false, reason: 'Username and password are required' };
+  }
+
+  const supabase = getSupabaseAdmin();
+  const tokenHash = hashToken(cleanedToken);
+
+  const { data: user, error } = await supabase
+    .from('app_users')
+    .select('id, name, token_preview, is_active, expires_at, created_at, last_login_at')
+    .eq('token_hash', tokenHash)
+    .maybeSingle();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+  if (!user || user.name.trim().toLowerCase() !== cleanedUsername) {
+    return { ok: false, reason: 'Invalid username or password' };
+  }
+  if (!user.is_active) {
+    return { ok: false, reason: 'This account has been suspended by admin' };
+  }
+  if (isUserExpired(user)) {
+    return { ok: false, reason: 'This account has expired' };
+  }
+
+  await supabase
+    .from('app_users')
+    .update({ last_login_at: new Date().toISOString() })
+    .eq('id', user.id);
+
+  return { ok: true, user };
+}
+
+function sanitizePublicUser(row) {
+  if (!row) return null;
+  const { token_hash: _ignored, ...safe } = row;
+  return {
+    ...safe,
+    daily_limit: Number(safe.daily_limit) || 50,
+  };
+}
+
+export async function getActiveUserById(userId) {
+  if (!isSupabaseConfigured() || !isUuid(userId)) {
+    return null;
+  }
+  const supabase = getSupabaseAdmin();
+  const { data: user, error } = await supabase
+    .from('app_users')
+    .select('*')
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (error || !user || !user.is_active || isUserExpired(user)) {
+    return null;
+  }
+  return sanitizePublicUser(user);
+}
+
+export async function listUsers() {
+  if (!isSupabaseConfigured()) {
+    return [];
+  }
+  const supabase = getSupabaseAdmin();
+  const today = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Jakarta',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+
+  const [{ data: users, error }, { data: chatRows }, usageRes] = await Promise.all([
+    supabase
+      .from('app_users')
+      .select('*')
+      .order('created_at', { ascending: false }),
+    supabase.from('app_chats').select('user_id'),
+    supabase
+      .from('app_daily_usage')
+      .select('user_id, prompt_count')
+      .eq('usage_date', today),
+  ]);
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  const chatCounts = new Map();
+  for (const row of chatRows || []) {
+    chatCounts.set(row.user_id, (chatCounts.get(row.user_id) || 0) + 1);
+  }
+
+  const usageCounts = new Map();
+  if (!usageRes?.error) {
+    for (const row of usageRes.data || []) {
+      usageCounts.set(row.user_id, Number(row.prompt_count || 0));
+    }
+  }
+
+  return (users || []).map((u) => {
+    const clean = sanitizePublicUser(u);
+    return {
+      ...clean,
+      chat_count: chatCounts.get(u.id) || 0,
+      prompts_used: usageCounts.get(u.id) || 0,
+      is_expired: isUserExpired(u),
+    };
+  });
+}
+
+export async function createUser({
+  name,
+  durationDays = 30,
+  expiresAt = null,
+  dailyLimit = 50,
+}) {
+  if (!isSupabaseConfigured()) {
+    throw new Error('Supabase is not configured');
+  }
+  const cleanedName = String(name || '').trim().slice(0, 80);
+  if (!cleanedName) {
+    throw new Error('Username is required');
+  }
+
+  const adminUsername = (process.env.ADMIN_USERNAME || '').trim().toLowerCase();
+  if (adminUsername && cleanedName.toLowerCase() === adminUsername) {
+    throw new Error('Username cannot match admin username');
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: existingUsers, error: checkError } = await supabase
+    .from('app_users')
+    .select('id, name')
+    .ilike('name', cleanedName);
+
+  if (checkError) {
+    throw new Error(checkError.message);
+  }
+  if (
+    (existingUsers || []).some(
+      (u) => u.name.trim().toLowerCase() === cleanedName.toLowerCase()
+    )
+  ) {
+    throw new Error(`Username "${cleanedName}" sudah digunakan`);
+  }
+
+  let computedExpiresAt = null;
+  if (expiresAt) {
+    const parsed = new Date(expiresAt);
+    if (Number.isNaN(parsed.getTime())) throw new Error('Invalid expiration date');
+    computedExpiresAt = parsed.toISOString();
+  } else if (durationDays !== null && durationDays !== '' && Number(durationDays) > 0) {
+    computedExpiresAt = new Date(
+      Date.now() + Number(durationDays) * 24 * 60 * 60 * 1000
+    ).toISOString();
+  }
+
+  const safeLimit = Math.min(1000, Math.max(1, Number(dailyLimit) || 50));
+  const plainToken = generateUserToken();
+
+  const basePayload = {
+    name: cleanedName,
+    token_hash: hashToken(plainToken),
+    token_preview: buildTokenPreview(plainToken),
+    is_active: true,
+    expires_at: computedExpiresAt,
+  };
+
+  let res = await supabase
+    .from('app_users')
+    .insert({ ...basePayload, daily_limit: safeLimit })
+    .select('*')
+    .single();
+
+  if (res.error && res.error.message?.includes('daily_limit')) {
+    res = await supabase.from('app_users').insert(basePayload).select('*').single();
+  }
+
+  if (res.error) {
+    throw new Error(res.error.message);
+  }
+
+  return {
+    user: {
+      ...sanitizePublicUser(res.data),
+      chat_count: 0,
+      prompts_used: 0,
+      is_expired: isUserExpired(res.data),
+    },
+    plainToken,
+  };
+}
+
+export async function updateUser(id, patch = {}) {
+  if (!isSupabaseConfigured() || !isUuid(id)) {
+    throw new Error('Invalid user ID or Supabase not configured');
+  }
+
+  const updateFields = {};
+  if (typeof patch.name === 'string' && patch.name.trim()) {
+    updateFields.name = patch.name.trim().slice(0, 80);
+  }
+  if (typeof patch.is_active === 'boolean') {
+    updateFields.is_active = patch.is_active;
+  }
+  if (patch.daily_limit !== undefined) {
+    updateFields.daily_limit = Math.min(1000, Math.max(1, Number(patch.daily_limit) || 50));
+  }
+  if (patch.expires_at === null) {
+    updateFields.expires_at = null;
+  } else if (typeof patch.expires_at === 'string' && patch.expires_at.trim()) {
+    const parsed = new Date(patch.expires_at);
+    if (Number.isNaN(parsed.getTime())) throw new Error('Invalid expiration date');
+    updateFields.expires_at = parsed.toISOString();
+  } else if (typeof patch.extendDays === 'number' && patch.extendDays > 0) {
+    const supabase = getSupabaseAdmin();
+    const { data: existing } = await supabase
+      .from('app_users')
+      .select('expires_at')
+      .eq('id', id)
+      .maybeSingle();
+    const baseMs =
+      existing?.expires_at && new Date(existing.expires_at).getTime() > Date.now()
+        ? new Date(existing.expires_at).getTime()
+        : Date.now();
+    updateFields.expires_at = new Date(
+      baseMs + patch.extendDays * 24 * 60 * 60 * 1000
+    ).toISOString();
+    updateFields.is_active = true;
+  }
+
+  let plainToken = null;
+  if (patch.regenerateToken) {
+    plainToken = generateUserToken();
+    updateFields.token_hash = hashToken(plainToken);
+    updateFields.token_preview = buildTokenPreview(plainToken);
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: user, error } = await supabase
+    .from('app_users')
+    .update(updateFields)
+    .eq('id', id)
+    .select('*')
+    .single();
+
+  if (error) {
+    throw new Error(error.message);
+  }
+
+  return {
+    user: { ...sanitizePublicUser(user), is_expired: isUserExpired(user) },
+    plainToken,
+  };
+}
+
+export async function deleteUser(id) {
+  if (!isSupabaseConfigured() || !isUuid(id)) {
+    throw new Error('Invalid user ID or Supabase not configured');
+  }
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase.from('app_users').delete().eq('id', id);
+  if (error) {
+    throw new Error(error.message);
+  }
+  return true;
+}

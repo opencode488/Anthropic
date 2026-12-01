@@ -1,0 +1,217 @@
+import AIProvider from '../AIProvider.js';
+import OpenAI from 'openai';
+import { formatModelDisplayName } from '../../lib/modelSelection.js';
+
+export default class OpenAIProvider extends AIProvider {
+  constructor() {
+    super('OpenAI');
+    this.apiKey = process.env.OPENAI_API_KEY;
+    this.baseURL = process.env.OPENAI_BASE_URL;
+    const allowedModelsEnv = process.env.OPENAI_ALLOWED_MODELS;
+    this.allowedModels = allowedModelsEnv
+      ? new Set(
+          allowedModelsEnv
+            .split(',')
+            .map(m => m.trim())
+            .filter(Boolean)
+        )
+      : null;
+    if (this.validateConnection()) {
+      this.client = new OpenAI({
+        apiKey: this.apiKey || 'no-api-key',
+        timeout: 8000,
+        ...(this.baseURL ? { baseURL: this.baseURL } : {}),
+        ...(!this.apiKey ? { defaultHeaders: { Authorization: null } } : {}),
+      });
+    }
+  }
+
+  validateConnection() {
+    return Boolean(this.apiKey || this.baseURL);
+  }
+
+  async getModels() {
+    if (!this.client) {
+      return [];
+    }
+
+    try {
+      const response = await this.client.models.list();
+      
+      const modelsList = response.data || [];
+
+      // Filter out non-chat models (like text-embedding, whisper, dall-e, tts, etc.)
+      const chatModels = modelsList.filter(model => {
+        const id = model.id.toLowerCase();
+        // Exclude embedding, audio, tts, dall-e, babbage, davinci, moderation
+        if (
+          id.includes('embedding') || 
+          id.includes('audio') || 
+          id.includes('tts') || 
+          id.includes('dall-e') ||
+          id.includes('whisper') ||
+          id.includes('babbage') ||
+          id.includes('davinci') ||
+          id.includes('moderation') ||
+          id.includes('text-similarity') ||
+          id.includes('text-search')
+        ) {
+          return false;
+        }
+
+        // If an explicit allowlist is configured, only include those verified models
+        if (this.allowedModels) {
+          return this.allowedModels.has(model.id);
+        }
+
+        // When using a custom AI gateway baseURL, allow all remaining chat models
+        if (this.baseURL) {
+          return true;
+        }
+        
+        // General rule of thumb for OpenAI chat models: start with gpt, o1, o3, chatgpt
+        if (id.startsWith('gpt') || id.startsWith('o1') || id.startsWith('o3') || id.startsWith('chatgpt')) {
+          return true;
+        }
+        
+        return false;
+      });
+
+      // Sort models alphabetically for better UX
+      chatModels.sort((a, b) => a.id.localeCompare(b.id));
+
+      return chatModels.map(model => ({
+        id: model.id,
+        name: formatModelDisplayName(model.id),
+        provider: this.name,
+        available: true,
+      }));
+    } catch (error) {
+      console.error('Failed to fetch OpenAI models:', error.message);
+      return { error: 'Model service temporarily unavailable' };
+    }
+  }
+
+  // streamMessage implementation with optional tool-calling loop and abort signal
+  async *streamMessage(messages, model, options = {}) {
+    if (!this.client) throw new Error('OpenAI client not initialized');
+
+    const {
+      temperature,
+      maxTokens,
+      signal,
+      tools = [],
+      executeTool = null,
+      maxToolRounds = 2,
+    } = options;
+
+    let conversation = [...messages];
+    let useTools = Array.isArray(tools) && tools.length > 0 && typeof executeTool === 'function';
+
+    for (let round = 0; round <= maxToolRounds; round++) {
+      const requestParams = {
+        model,
+        messages: conversation,
+        stream: true,
+        ...(typeof temperature === 'number' ? { temperature } : {}),
+        ...(typeof maxTokens === 'number' ? { max_tokens: maxTokens } : {}),
+        ...(useTools ? { tools } : {}),
+      };
+
+      let stream;
+      try {
+        stream = await this.client.chat.completions.create(requestParams, { signal });
+      } catch (err) {
+        // Fallback if a specific gateway model rejects `tools`
+        if (useTools && err?.status === 400) {
+          useTools = false;
+          const fallbackParams = { ...requestParams };
+          delete fallbackParams.tools;
+          stream = await this.client.chat.completions.create(fallbackParams, { signal });
+        } else {
+          throw err;
+        }
+      }
+
+      const toolCallsByIndex = new Map();
+      let assistantText = '';
+
+      for await (const chunk of stream) {
+        const delta = chunk.choices?.[0]?.delta;
+        if (!delta) continue;
+
+        if (delta.content) {
+          assistantText += delta.content;
+          yield delta.content;
+        }
+
+        if (Array.isArray(delta.tool_calls)) {
+          for (const tc of delta.tool_calls) {
+            const idx = tc.index ?? 0;
+            if (!toolCallsByIndex.has(idx)) {
+              toolCallsByIndex.set(idx, {
+                id: tc.id || `call_${round}_${idx}`,
+                type: 'function',
+                function: {
+                  name: tc.function?.name || '',
+                  arguments: tc.function?.arguments || '',
+                },
+              });
+            } else {
+              const existing = toolCallsByIndex.get(idx);
+              if (tc.id) existing.id = tc.id;
+              if (tc.function?.name) existing.function.name += tc.function.name;
+              if (tc.function?.arguments) existing.function.arguments += tc.function.arguments;
+            }
+          }
+        }
+      }
+
+      const collectedToolCalls = Array.from(toolCallsByIndex.values()).filter(
+        (tc) => tc.function.name
+      );
+
+      if (collectedToolCalls.length === 0 || !useTools || round === maxToolRounds) {
+        break;
+      }
+
+      conversation = [
+        ...conversation,
+        {
+          role: 'assistant',
+          content: assistantText || null,
+          tool_calls: collectedToolCalls,
+        },
+      ];
+
+      for (const tc of collectedToolCalls) {
+        let parsedArgs = {};
+        try {
+          parsedArgs = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
+        } catch {
+          parsedArgs = {};
+        }
+        const toolResult = await executeTool(tc.function.name, parsedArgs);
+        conversation.push({
+          role: 'tool',
+          tool_call_id: tc.id,
+          content: String(toolResult),
+        });
+      }
+
+      if (assistantText) {
+        yield '\n\n';
+      }
+    }
+  }
+
+  async sendMessage(messages, model) {
+    // Basic non-streaming fallback if needed
+    if (!this.client) throw new Error('OpenAI client not initialized');
+    const response = await this.client.chat.completions.create({
+      model: model,
+      messages: messages,
+    });
+    return response.choices[0].message.content;
+  }
+}

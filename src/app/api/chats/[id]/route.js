@@ -1,0 +1,59 @@
+import { NextResponse } from 'next/server';
+import { getAuthContext } from '../../../../lib/auth.js';
+import { getChat, saveChat, deleteChat } from '../../../../lib/chatStore.js';
+
+export async function GET(_request, context) {
+  const auth = await getAuthContext();
+  if (!auth.authenticated) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  try {
+    const { id } = await context.params;
+    const chat = await getChat(id, auth.userId);
+    if (!chat) {
+      return NextResponse.json({ error: 'Chat not found' }, { status: 404 });
+    }
+    return NextResponse.json({ chat });
+  } catch (error) {
+    console.error('Failed to get chat:', error);
+    return NextResponse.json({ error: 'Failed to load chat' }, { status: 500 });
+  }
+}
+
+export async function PUT(request, context) {
+  const auth = await getAuthContext();
+  if (!auth.authenticated) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  try {
+    const contentLength = Number(request.headers.get('content-length') || 0);
+    if (contentLength > 6 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Chat payload too large' }, { status: 413 });
+    }
+    const { id } = await context.params;
+    const body = await request.json();
+    const chat = await saveChat({ ...(body || {}), id }, auth.userId);
+    return NextResponse.json({ chat });
+  } catch (error) {
+    console.error('Failed to update chat:', error);
+    return NextResponse.json({ error: 'Failed to update chat' }, { status: 500 });
+  }
+}
+
+export async function DELETE(_request, context) {
+  const auth = await getAuthContext();
+  if (!auth.authenticated) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  try {
+    const { id } = await context.params;
+    const deleted = await deleteChat(id, auth.userId);
+    if (!deleted) {
+      return NextResponse.json({ error: 'Chat not found' }, { status: 404 });
+    }
+    return NextResponse.json({ deleted: true });
+  } catch (error) {
+    console.error('Failed to delete chat:', error);
+    return NextResponse.json({ error: 'Failed to delete chat' }, { status: 500 });
+  }
+}
