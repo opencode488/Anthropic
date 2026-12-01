@@ -5,8 +5,8 @@ import { formatModelDisplayName } from '../../lib/modelSelection.js';
 export default class OpenAIProvider extends AIProvider {
   constructor() {
     super('OpenAI');
-    this.apiKey = process.env.OPENAI_API_KEY;
-    this.baseURL = process.env.OPENAI_BASE_URL;
+    this.apiKey = process.env.OPENAI_API_KEY?.trim() || '';
+    this.baseURL = process.env.OPENAI_BASE_URL?.trim() || '';
     const allowedModelsEnv = process.env.OPENAI_ALLOWED_MODELS;
     this.allowedModels = allowedModelsEnv
       ? new Set(
@@ -19,7 +19,7 @@ export default class OpenAIProvider extends AIProvider {
     if (this.validateConnection()) {
       this.client = new OpenAI({
         apiKey: this.apiKey || 'no-api-key',
-        timeout: 8000,
+        timeout: 55000,
         ...(this.baseURL ? { baseURL: this.baseURL } : {}),
         ...(!this.apiKey ? { defaultHeaders: { Authorization: null } } : {}),
       });
@@ -123,7 +123,7 @@ export default class OpenAIProvider extends AIProvider {
         stream = await this.client.chat.completions.create(requestParams, { signal });
       } catch (err) {
         // Fallback if a specific gateway model rejects `tools`
-        if (useTools && err?.status === 400) {
+        if (useTools && (err?.status === 400 || err?.status === 422)) {
           useTools = false;
           const fallbackParams = { ...requestParams };
           delete fallbackParams.tools;

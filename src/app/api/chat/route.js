@@ -142,9 +142,15 @@ export async function POST(request) {
         } catch (error) {
           if (error?.name !== 'AbortError') {
             console.error('Streaming error:', error);
-            controller.enqueue(
-              encoder.encode('\n\n[Service temporarily unavailable. Please try again.]')
-            );
+            let userMsg = '[Service temporarily unavailable. Please try again.]';
+            if (error?.name === 'APIConnectionTimeoutError' || error?.code === 'ETIMEDOUT') {
+              userMsg = '[Request timed out. Please try again or switch model.]';
+            } else if (error?.status === 429) {
+              userMsg = '[Model is temporarily rate-limited. Please try again or switch model.]';
+            } else if (error?.status === 404 || error?.status === 503) {
+              userMsg = '[Selected model is temporarily unavailable. Please try another model.]';
+            }
+            controller.enqueue(encoder.encode(`\n\n${userMsg}`));
           }
         } finally {
           controller.close();
