@@ -41,6 +41,7 @@ function getRemainingLabel(expiresAt) {
 export default function AdminDashboard({
   initialUsers = [],
   supabaseConfigured = false,
+  initialError = '',
 }) {
   const router = useRouter();
   const [users, setUsers] = useState(initialUsers);
@@ -50,7 +51,7 @@ export default function AdminDashboard({
   const [customDate, setCustomDate] = useState('');
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState(null);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(initialError);
   const [search, setSearch] = useState('');
 
   const [revealedToken, setRevealedToken] = useState(null);

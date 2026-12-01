@@ -3,14 +3,12 @@ import path from 'path';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from './supabaseAdmin.js';
 import { shouldUseSupabase } from './userStore.js';
+import { getUserDataPath } from './dataDir.js';
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
 
 function getChatsDir(userId = 'default') {
-  if (!userId || userId === 'default') {
-    return path.join(process.cwd(), 'data', 'chats');
-  }
-  return path.join(process.cwd(), 'data', 'users', userId, 'chats');
+  return getUserDataPath(userId, 'chats');
 }
 
 async function ensureChatsDir(userId = 'default') {
@@ -68,9 +66,14 @@ export async function listChats(userId = 'default') {
     }));
   }
 
-  await ensureChatsDir(userId);
   const dir = getChatsDir(userId);
-  const entries = await fs.readdir(dir, { withFileTypes: true });
+  let entries = [];
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch (err) {
+    if (err?.code === 'ENOENT') return [];
+    throw err;
+  }
   const files = entries.filter((e) => e.isFile() && e.name.endsWith('.json'));
 
   const summaries = await Promise.all(

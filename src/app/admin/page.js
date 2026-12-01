@@ -14,12 +14,22 @@ export default async function AdminPage() {
   }
 
   const supabaseConfigured = isSupabaseConfigured();
-  const initialUsers = supabaseConfigured ? await listUsers() : [];
+  let initialUsers = [];
+  let initialError = '';
+
+  if (supabaseConfigured) {
+    try {
+      initialUsers = await listUsers();
+    } catch (err) {
+      initialError = err?.message || 'Gagal memuat data user dari Supabase';
+    }
+  }
 
   return (
     <AdminDashboard
       initialUsers={initialUsers}
       supabaseConfigured={supabaseConfigured}
+      initialError={initialError}
     />
   );
 }

@@ -3,6 +3,7 @@ import path from 'path';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from './supabaseAdmin.js';
 import { shouldUseSupabase } from './userStore.js';
+import { getUserDataPath } from './dataDir.js';
 
 const DEFAULT_SETTINGS = {
   systemPrompt: '',
@@ -15,10 +16,7 @@ const DEFAULT_SETTINGS = {
 };
 
 function getSettingsPath(userId = 'default') {
-  if (!userId || userId === 'default') {
-    return path.join(process.cwd(), 'data', 'settings.json');
-  }
-  return path.join(process.cwd(), 'data', 'users', userId, 'settings.json');
+  return getUserDataPath(userId, 'settings.json');
 }
 
 export function sanitizeSettings(input = {}) {
