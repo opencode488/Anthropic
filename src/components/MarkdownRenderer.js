@@ -172,15 +172,26 @@ function CodeBlock({ language, code, isStreaming = false }) {
       ) : (
         <pre className="md-code-pre">
           <code>
-            {tokens.map((tok, idx) =>
-              tok.type === 'plain' ? (
-                tok.text
-              ) : (
+            {tokens.map((tok, idx) => {
+              if (tok.type === 'plain') return tok.text;
+              if (tok.type === 'color') {
+                return (
+                  <span key={idx} className="tok-color">
+                    <span
+                      className="tok-color-swatch"
+                      style={{ backgroundColor: tok.text }}
+                      aria-hidden="true"
+                    />
+                    {tok.text}
+                  </span>
+                );
+              }
+              return (
                 <span key={idx} className={`tok-${tok.type}`}>
                   {tok.text}
                 </span>
-              )
-            )}
+              );
+            })}
           </code>
         </pre>
       )}

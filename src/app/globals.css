@@ -1582,48 +1582,71 @@ body {
 }
 
 .tok-comment {
-  color: #7c7b74;
+  color: #7c7e87;
   font-style: italic;
 }
 
 .tok-keyword {
-  color: #c678dd;
+  color: #d782ff;
 }
 
 .tok-tag {
-  color: #e5786d;
+  color: #ff7b72;
 }
 
 .tok-attr {
-  color: #e5c07b;
+  color: #ffd166;
 }
 
 .tok-property {
-  color: #6cb6ff;
+  color: #56d4ff;
+}
+
+.tok-value {
+  color: #ffa657;
 }
 
 .tok-string {
-  color: #98c379;
+  color: #8be982;
 }
 
 .tok-number {
-  color: #d19a66;
+  color: #ff9f5a;
+}
+
+.tok-color {
+  color: #ffab70;
+}
+
+.tok-color-swatch {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  margin-right: 4px;
+  vertical-align: middle;
+  transform: translateY(-1px);
 }
 
 .tok-function {
-  color: #61afef;
+  color: #6cb6ff;
 }
 
 .tok-type {
-  color: #e5c07b;
+  color: #ffd166;
 }
 
 .tok-operator {
-  color: #56b6c2;
+  color: #56d4dd;
+}
+
+.tok-bracket {
+  color: #e5c07b;
 }
 
 .tok-punctuation {
-  color: #9a988e;
+  color: #adbac7;
 }
 
 /* Downloadable Document Card */

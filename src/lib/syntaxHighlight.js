@@ -38,10 +38,24 @@ const BUILTINS = new Set([
   'print', 'len', 'range', 'dict', 'list', 'str', 'int', 'float',
 ]);
 
+const CSS_KEYWORDS = new Set([
+  'absolute', 'auto', 'baseline', 'block', 'bold', 'border-box', 'both', 'bottom',
+  'center', 'column', 'contain', 'content-box', 'cover', 'currentcolor', 'dashed',
+  'default', 'dotted', 'ease', 'ease-in', 'ease-in-out', 'ease-out', 'end', 'fixed',
+  'flex', 'flex-end', 'flex-start', 'grid', 'hidden', 'important', 'infinite',
+  'inherit', 'initial', 'inline', 'inline-block', 'inline-flex', 'inline-grid',
+  'italic', 'justify', 'left', 'linear', 'max-content', 'middle', 'min-content',
+  'monospace', 'none', 'normal', 'nowrap', 'pointer', 'relative', 'repeat',
+  'no-repeat', 'right', 'row', 'sans-serif', 'scroll', 'serif', 'solid',
+  'space-around', 'space-between', 'space-evenly', 'start', 'static', 'sticky',
+  'stretch', 'top', 'transparent', 'underline', 'unset', 'uppercase', 'lowercase',
+  'capitalize', 'visible', 'wrap',
+]);
+
 function pushToken(tokens, type, text) {
   if (!text) return;
   const last = tokens[tokens.length - 1];
-  if (last && last.type === type) {
+  if (last && last.type === type && type !== 'color') {
     last.text += text;
   } else {
     tokens.push({ type, text });
@@ -156,6 +170,8 @@ function tokenizeCodeCommon(code, lang) {
         pushToken(tokens, 'type', word);
       } else if (followedByParen) {
         pushToken(tokens, 'function', word);
+      } else if (code[j] === ':' && !isPython && !isSql && !isBash) {
+        pushToken(tokens, 'property', word);
       } else if (/^[A-Z][A-Za-z0-9_]*$/.test(word) && !isSql) {
         pushToken(tokens, 'type', word);
       } else {
@@ -166,7 +182,13 @@ function tokenizeCodeCommon(code, lang) {
     }
 
     // Operators & punctuation
-    if (/[{}()[\].,:;]/.test(ch)) {
+    if (/[{}()[\]]/.test(ch)) {
+      pushToken(tokens, 'bracket', ch);
+      i += 1;
+      continue;
+    }
+
+    if (/[.,:;]/.test(ch)) {
       pushToken(tokens, 'punctuation', ch);
       i += 1;
       continue;
@@ -211,24 +233,49 @@ function tokenizeCss(code) {
 
     if (ch === '{') {
       inBlock = true;
-      pushToken(tokens, 'punctuation', ch);
+      pushToken(tokens, 'bracket', ch);
       i += 1;
       continue;
     }
 
     if (ch === '}') {
       inBlock = false;
-      pushToken(tokens, 'punctuation', ch);
+      pushToken(tokens, 'bracket', ch);
       i += 1;
       continue;
     }
 
-    // Hex colors like #2563eb
-    if (ch === '#' && /[0-9a-fA-F]/.test(next || '')) {
+    // Hex colors like #2563eb or selector #id
+    if (ch === '#' && /[0-9a-fA-F]/.test(next || '') && inBlock) {
       let end = i + 1;
       while (end < code.length && /[0-9a-fA-F]/.test(code[end])) end += 1;
-      pushToken(tokens, inBlock ? 'number' : 'attr', code.slice(i, end));
+      const hex = code.slice(i, end);
+      const isHexLen = hex.length === 4 || hex.length === 5 || hex.length === 7 || hex.length === 9;
+      pushToken(tokens, isHexLen ? 'color' : 'number', hex);
       i = end;
+      continue;
+    }
+
+    if (!inBlock && (ch === '.' || ch === '#') && /[a-zA-Z_-]/.test(next || '')) {
+      let end = i + 1;
+      while (end < code.length && /[a-zA-Z0-9_-]/.test(code[end])) end += 1;
+      pushToken(tokens, ch === '.' ? 'attr' : 'function', code.slice(i, end));
+      i = end;
+      continue;
+    }
+
+    if (!inBlock && ch === ':') {
+      let end = i + 1;
+      if (code[end] === ':') end += 1;
+      while (end < code.length && /[a-zA-Z0-9_-]/.test(code[end])) end += 1;
+      pushToken(tokens, 'keyword', code.slice(i, end));
+      i = end;
+      continue;
+    }
+
+    if (!inBlock && ch === '*') {
+      pushToken(tokens, 'operator', ch);
+      i += 1;
       continue;
     }
 
@@ -241,8 +288,16 @@ function tokenizeCss(code) {
       continue;
     }
 
+    if (inBlock && ch === '!') {
+      let end = i + 1;
+      while (end < code.length && /[a-zA-Z]/.test(code[end])) end += 1;
+      pushToken(tokens, 'keyword', code.slice(i, end));
+      i = end;
+      continue;
+    }
+
     // Numbers & units
-    if (/[0-9]/.test(ch) && (i === 0 || !/[a-zA-Z0-9_-]/.test(code[i - 1]))) {
+    if (/[0-9.]/.test(ch) && (ch !== '.' || /[0-9]/.test(next || '')) && (i === 0 || !/[a-zA-Z0-9_-]/.test(code[i - 1]))) {
       let end = i + 1;
       while (end < code.length && /[0-9.%a-zA-Z]/.test(code[end])) end += 1;
       pushToken(tokens, 'number', code.slice(i, end));
@@ -266,14 +321,22 @@ function tokenizeCss(code) {
         pushToken(tokens, 'tag', word);
       } else if (code[j] === '(') {
         pushToken(tokens, 'function', word);
+      } else if (CSS_KEYWORDS.has(word.toLowerCase())) {
+        pushToken(tokens, 'keyword', word);
       } else {
-        pushToken(tokens, 'plain', word);
+        pushToken(tokens, 'value', word);
       }
       i = end;
       continue;
     }
 
-    if (/[():;.,]/.test(ch)) {
+    if (/[()]/.test(ch)) {
+      pushToken(tokens, 'bracket', ch);
+      i += 1;
+      continue;
+    }
+
+    if (/[:;.,]/.test(ch)) {
       pushToken(tokens, 'punctuation', ch);
       i += 1;
       continue;
