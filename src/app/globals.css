@@ -303,6 +303,60 @@ body {
   white-space: nowrap;
 }
 
+.model-group-item {
+  display: flex;
+  flex-direction: column;
+}
+
+.model-option-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.model-effort-badge {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  padding: 2px 6px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.model-option-btn.active .model-effort-badge {
+  color: #f5c2af;
+  border-color: rgba(217, 119, 87, 0.35);
+  background: rgba(217, 119, 87, 0.12);
+}
+
+.model-effort-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px 10px 8px;
+}
+
+.model-effort-chip {
+  padding: 4px 8px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-main);
+  color: var(--text-secondary);
+  font-size: 0.74rem;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.model-effort-chip:hover {
+  background: rgba(255, 255, 255, 0.07);
+  color: var(--text-primary);
+}
+
+.model-effort-chip.active {
+  background: rgba(217, 119, 87, 0.2);
+  border-color: rgba(217, 119, 87, 0.5);
+  color: #f5c2af;
+}
+
 .model-dropdown-footer {
   display: flex;
   align-items: center;

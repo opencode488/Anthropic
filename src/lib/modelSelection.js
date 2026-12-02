@@ -6,8 +6,72 @@ const TOKEN_LABELS = {
   glm: 'GLM',
   vl: 'VL',
   deepseek: 'DeepSeek',
-  xhigh: 'XHigh',
+  xhigh: 'Extra High',
 };
+
+const EFFORT_TIERS = [
+  { key: 'default', label: 'Default', order: 0 },
+  { key: 'low', label: 'Low', order: 1 },
+  { key: 'medium', label: 'Medium', order: 2 },
+  { key: 'high', label: 'High', order: 3 },
+  { key: 'xhigh', label: 'Extra High', order: 4 },
+];
+const EFFORT_MAP = Object.fromEntries(EFFORT_TIERS.map((t) => [t.key, t]));
+const EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh)$/i;
+
+/**
+ * Split a model ID into its base model ID and effort tier (-low, -medium, -high, -xhigh).
+ */
+export function parseModelEffort(modelId) {
+  const id = String(modelId || '').trim();
+  const match = id.match(EFFORT_SUFFIX_RE);
+  if (!match) {
+    return { baseId: id, tierKey: 'default', tier: EFFORT_MAP.default };
+  }
+  const tierKey = match[1].toLowerCase();
+  return {
+    baseId: id.slice(0, -match[0].length),
+    tierKey,
+    tier: EFFORT_MAP[tierKey] || EFFORT_MAP.default,
+  };
+}
+
+/**
+ * Group models that share effort variants into a single entry with ordered effort levels.
+ */
+export function groupModelsByEffort(models = []) {
+  const groups = new Map();
+  for (const model of models) {
+    const { baseId, tierKey, tier } = parseModelEffort(model.id);
+    if (!groups.has(baseId)) {
+      groups.set(baseId, {
+        baseId,
+        baseName: formatModelDisplayName(baseId),
+        variants: [],
+      });
+    }
+    groups.get(baseId).variants.push({
+      ...model,
+      tierKey,
+      tierLabel: tier.label,
+      tierOrder: tier.order,
+    });
+  }
+
+  return Array.from(groups.values()).map((group) => {
+    const sortedVariants = [...group.variants].sort(
+      (a, b) => a.tierOrder - b.tierOrder
+    );
+    const defaultVariant =
+      sortedVariants.find((v) => v.tierKey === 'default') || sortedVariants[0];
+    return {
+      ...group,
+      variants: sortedVariants,
+      defaultModelId: defaultVariant?.id || group.baseId,
+      hasMultipleEfforts: sortedVariants.length > 1,
+    };
+  });
+}
 
 /**
  * Convert raw gateway model IDs (e.g. "ag/claude-sonnet-4-6") into clean display names.

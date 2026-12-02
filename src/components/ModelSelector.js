@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ChevronDown, Check, Search, AlertTriangle } from 'lucide-react';
-import { formatModelDisplayName } from '@/lib/modelSelection';
+import { formatModelDisplayName, groupModelsByEffort } from '@/lib/modelSelection';
 
 /**
  * Top-bar model selector controlled by parent selection state, with clean display names and search filter.
@@ -19,6 +19,7 @@ export default function ModelSelector({
 
   const [isOpen, setIsOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedBaseId, setExpandedBaseId] = useState(null);
 
   const wrapperRef = useRef(null);
   const selectedProviderRef = useRef(selectedProvider);
@@ -116,10 +117,28 @@ export default function ModelSelector({
     onSelectionChangeRef.current?.({ provider: newProv, model: nextModel });
   };
 
-  const handleModelSelect = (newModel) => {
-    setIsOpen(false);
-    setSearchQuery('');
+  const handleModelSelect = (newModel, closeDropdown = true) => {
+    if (closeDropdown) {
+      setIsOpen(false);
+      setSearchQuery('');
+      setExpandedBaseId(null);
+    }
     onSelectionChangeRef.current?.({ provider: selectedProvider, model: newModel });
+  };
+
+  const handleGroupClick = (group) => {
+    if (!group.hasMultipleEfforts) {
+      handleModelSelect(group.defaultModelId, true);
+      return;
+    }
+
+    const activeVariant = group.variants.find((v) => v.id === selectedModel);
+    if (!activeVariant) {
+      handleModelSelect(group.defaultModelId, false);
+    }
+    setExpandedBaseId((prev) =>
+      prev === group.baseId && activeVariant ? null : group.baseId
+    );
   };
 
   const availableProviders = data
@@ -128,14 +147,18 @@ export default function ModelSelector({
   const currentProviderInfo =
     data && selectedProvider ? data.providers[selectedProvider] : null;
   const currentModelList = currentProviderInfo?.models || [];
+  const groupedModels = groupModelsByEffort(currentModelList);
   const selectedModelInfo = currentModelList.find((m) => m.id === selectedModel);
   const selectedLabel =
     selectedModelInfo?.name || formatModelDisplayName(selectedModel);
 
-  const filteredModels = currentModelList.filter((m) =>
-    (m.name || formatModelDisplayName(m.id))
-      .toLowerCase()
-      .includes(searchQuery.trim().toLowerCase())
+  const normalizedSearch = searchQuery.trim().toLowerCase();
+  const filteredGroups = groupedModels.filter(
+    (g) =>
+      g.baseName.toLowerCase().includes(normalizedSearch) ||
+      g.variants.some((v) =>
+        `${v.name || ''} ${v.tierLabel}`.toLowerCase().includes(normalizedSearch)
+      )
   );
 
   const displayError = error || currentProviderInfo?.error;
@@ -191,20 +214,51 @@ export default function ModelSelector({
               <div style={{ padding: '14px 10px', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                 Loading models...
               </div>
-            ) : filteredModels.length > 0 ? (
-              filteredModels.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  className={`model-option-btn ${selectedModel === m.id ? 'active' : ''}`}
-                  onClick={() => handleModelSelect(m.id)}
-                >
-                  <span className="model-option-name">
-                    {m.name || formatModelDisplayName(m.id)}
-                  </span>
-                  {selectedModel === m.id && <Check size={14} style={{ flexShrink: 0 }} />}
-                </button>
-              ))
+            ) : filteredGroups.length > 0 ? (
+              filteredGroups.map((group) => {
+                const activeVariant = group.variants.find((v) => v.id === selectedModel);
+                const isGroupActive = Boolean(activeVariant);
+                const showEfforts =
+                  group.hasMultipleEfforts &&
+                  (isGroupActive || expandedBaseId === group.baseId);
+
+                return (
+                  <div key={group.baseId} className="model-group-item">
+                    <button
+                      type="button"
+                      className={`model-option-btn ${isGroupActive ? 'active' : ''}`}
+                      onClick={() => handleGroupClick(group)}
+                    >
+                      <span className="model-option-name">{group.baseName}</span>
+                      <span className="model-option-meta">
+                        {group.hasMultipleEfforts && (
+                          <span className="model-effort-badge">
+                            {activeVariant ? activeVariant.tierLabel : `${group.variants.length} levels`}
+                          </span>
+                        )}
+                        {isGroupActive && <Check size={14} style={{ flexShrink: 0 }} />}
+                      </span>
+                    </button>
+
+                    {showEfforts && (
+                      <div className="model-effort-row" role="group" aria-label={`${group.baseName} level`}>
+                        {group.variants.map((variant) => (
+                          <button
+                            key={variant.id}
+                            type="button"
+                            className={`model-effort-chip ${
+                              selectedModel === variant.id ? 'active' : ''
+                            }`}
+                            onClick={() => handleModelSelect(variant.id, true)}
+                          >
+                            {variant.tierLabel}
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })
             ) : (
               <div style={{ padding: '14px 10px', textAlign: 'center', fontSize: '0.82rem', color: 'var(--text-muted)' }}>
                 {availableProviders.length === 0
@@ -215,7 +269,7 @@ export default function ModelSelector({
           </div>
 
           <div className="model-dropdown-footer">
-            <span>{currentModelList.length} models available</span>
+            <span>{groupedModels.length} models available</span>
           </div>
         </div>
       )}
