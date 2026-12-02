@@ -717,6 +717,10 @@ body {
   flex-shrink: 0;
 }
 
+.msg-assistant-avatar.thinking svg {
+  animation: thinking-spin-pulse 2.2s ease-in-out infinite;
+}
+
 .msg-assistant-content {
   flex: 1;
   min-width: 0;
@@ -1260,6 +1264,61 @@ body {
 .thinking-dots {
   color: var(--text-muted);
   font-style: italic;
+}
+
+.thinking-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  font-style: italic;
+  padding: 2px 0;
+}
+
+.thinking-dots-anim {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.thinking-dots-anim span {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--accent-coral);
+  opacity: 0.35;
+  animation: thinking-dot-bounce 1.2s ease-in-out infinite;
+}
+
+.thinking-dots-anim span:nth-child(2) {
+  animation-delay: 0.2s;
+}
+
+.thinking-dots-anim span:nth-child(3) {
+  animation-delay: 0.4s;
+}
+
+@keyframes thinking-dot-bounce {
+  0%, 80%, 100% {
+    opacity: 0.3;
+    transform: translateY(0);
+  }
+  40% {
+    opacity: 1;
+    transform: translateY(-2px);
+  }
+}
+
+@keyframes thinking-spin-pulse {
+  0%, 100% {
+    transform: rotate(0deg) scale(1);
+    opacity: 0.85;
+  }
+  50% {
+    transform: rotate(180deg) scale(1.06);
+    opacity: 1;
+  }
 }
 
 /* Markdown Rendering */

@@ -362,7 +362,10 @@ export default function ChatBox({
   const streamConversation = async (historyMessages) => {
     if (!provider || !model || isLoading) return;
 
-    onMessagesChange(historyMessages);
+    onMessagesChange([
+      ...historyMessages,
+      { role: 'assistant', content: '', model },
+    ]);
     onPersistMessages?.(historyMessages, { provider, model });
     setIsLoading(true);
 
@@ -428,11 +431,6 @@ export default function ChatBox({
         });
       }
 
-      onMessagesChange((prev) => [
-        ...prev,
-        { role: 'assistant', content: '', model },
-      ]);
-
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
 
@@ -445,10 +443,12 @@ export default function ChatBox({
         onMessagesChange((prev) => {
           const updated = [...prev];
           const lastIndex = updated.length - 1;
-          updated[lastIndex] = {
-            ...updated[lastIndex],
-            content: updated[lastIndex].content + textChunk,
-          };
+          if (lastIndex >= 0 && updated[lastIndex]?.role === 'assistant') {
+            updated[lastIndex] = {
+              ...updated[lastIndex],
+              content: updated[lastIndex].content + textChunk,
+            };
+          }
           return updated;
         });
       }
@@ -890,7 +890,13 @@ export default function ChatBox({
               </div>
             ) : (
               <div key={index} className="msg-row assistant">
-                <div className="msg-assistant-avatar">
+                <div
+                  className={`msg-assistant-avatar ${
+                    isLoading && index === messages.length - 1 && !msg.content
+                      ? 'thinking'
+                      : ''
+                  }`}
+                >
                   <AnthropicLogo size={22} />
                 </div>
                 <div className="msg-assistant-content">
@@ -903,7 +909,14 @@ export default function ChatBox({
                     {msg.content ? (
                       <MarkdownRenderer content={msg.content} />
                     ) : isLoading && index === messages.length - 1 ? (
-                      <span className="thinking-dots">Thinking...</span>
+                      <div className="thinking-indicator" role="status" aria-live="polite">
+                        <span>Thinking</span>
+                        <span className="thinking-dots-anim" aria-hidden="true">
+                          <span />
+                          <span />
+                          <span />
+                        </span>
+                      </div>
                     ) : null}
                   </div>
                   {msg.content && !(isLoading && index === messages.length - 1) && (
