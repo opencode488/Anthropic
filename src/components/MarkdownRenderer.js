@@ -3,6 +3,7 @@
 import React, { useState, useMemo } from 'react';
 import { Copy, Check } from 'lucide-react';
 import { highlightCode } from '@/lib/syntaxHighlight';
+import DocumentCard from '@/components/DocumentCard';
 
 function CodeBlock({ language, code }) {
   const [copied, setCopied] = useState(false);
@@ -274,7 +275,7 @@ function renderMarkdownBlocks(text, keyPrefix) {
  */
 export default function MarkdownRenderer({ content = '' }) {
   const segments = [];
-  const fenceRegex = /```([a-zA-Z0-9_+-]*)\n([\s\S]*?)```/g;
+  const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g;
   let lastIndex = 0;
   let match;
   let segIdx = 0;
@@ -291,6 +292,7 @@ export default function MarkdownRenderer({ content = '' }) {
       type: 'code',
       language: match[1] || 'text',
       value: match[2].replace(/\n$/, ''),
+      isStreaming: false,
       key: `code-${segIdx++}`,
     });
     lastIndex = fenceRegex.lastIndex;
@@ -299,7 +301,7 @@ export default function MarkdownRenderer({ content = '' }) {
   if (lastIndex < content.length) {
     const remaining = content.slice(lastIndex);
     // Handle an unclosed fenced code block while still streaming
-    const openFence = remaining.match(/^([\s\S]*?)```([a-zA-Z0-9_+-]*)\n([\s\S]*)$/);
+    const openFence = remaining.match(/^([\s\S]*?)```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*)$/);
     if (openFence) {
       if (openFence[1]) {
         segments.push({
@@ -312,6 +314,7 @@ export default function MarkdownRenderer({ content = '' }) {
         type: 'code',
         language: openFence[2] || 'text',
         value: openFence[3],
+        isStreaming: true,
         key: `code-${segIdx++}`,
       });
     } else {
@@ -325,15 +328,27 @@ export default function MarkdownRenderer({ content = '' }) {
 
   return (
     <div className="md-root">
-      {segments.map((seg) =>
-        seg.type === 'code' ? (
-          <CodeBlock key={seg.key} language={seg.language} code={seg.value} />
-        ) : (
-          <React.Fragment key={seg.key}>
-            {renderMarkdownBlocks(seg.value, seg.key)}
-          </React.Fragment>
-        )
-      )}
+      {segments.map((seg) => {
+        if (seg.type !== 'code') {
+          return (
+            <React.Fragment key={seg.key}>
+              {renderMarkdownBlocks(seg.value, seg.key)}
+            </React.Fragment>
+          );
+        }
+        const langLower = String(seg.language || '').toLowerCase();
+        if (langLower === 'document' || langLower === 'doc-file') {
+          return (
+            <DocumentCard
+              key={seg.key}
+              raw={seg.value}
+              isStreaming={seg.isStreaming}
+              renderPreview={(docBody) => renderMarkdownBlocks(docBody, `${seg.key}-prev`)}
+            />
+          );
+        }
+        return <CodeBlock key={seg.key} language={seg.language} code={seg.value} />;
+      })}
     </div>
   );
 }
