@@ -15,29 +15,35 @@ const EFFORT_TIERS = [
   { key: 'medium', label: 'Medium', order: 2 },
   { key: 'high', label: 'High', order: 3 },
   { key: 'xhigh', label: 'Extra High', order: 4 },
+  { key: 'max', label: 'Max', order: 5 },
+  { key: 'fast', label: 'Fast', order: 6 },
+  { key: '1m', label: '1M', order: 7 },
+  { key: 'review', label: 'Review', order: 8 },
 ];
 const EFFORT_MAP = Object.fromEntries(EFFORT_TIERS.map((t) => [t.key, t]));
-const EFFORT_SUFFIX_RE = /-(low|medium|high|xhigh)$/i;
+const VARIANT_SUFFIX_RE = /(?:-|\b|(?=\[))(?:(low|medium|high|xhigh|max|fast|review)|\[(1m)\])$/i;
 
 /**
- * Split a model ID into its base model ID and effort tier (-low, -medium, -high, -xhigh).
+ * Split a model ID into its base model ID and variant tier
+ * (-low, -medium, -high, -xhigh, -max, -fast, -review, [1m]).
  */
 export function parseModelEffort(modelId) {
   const id = String(modelId || '').trim();
-  const match = id.match(EFFORT_SUFFIX_RE);
+  const match = id.match(VARIANT_SUFFIX_RE);
   if (!match) {
     return { baseId: id, tierKey: 'default', tier: EFFORT_MAP.default };
   }
-  const tierKey = match[1].toLowerCase();
+  const tierKey = (match[1] || match[2] || '').toLowerCase();
+  const baseId = id.slice(0, -match[0].length);
   return {
-    baseId: id.slice(0, -match[0].length),
+    baseId,
     tierKey,
     tier: EFFORT_MAP[tierKey] || EFFORT_MAP.default,
   };
 }
 
 /**
- * Group models that share effort variants into a single entry with ordered effort levels.
+ * Group models that share effort/context variants into a single entry with ordered variants.
  */
 export function groupModelsByEffort(models = []) {
   const groups = new Map();
@@ -46,7 +52,6 @@ export function groupModelsByEffort(models = []) {
     if (!groups.has(baseId)) {
       groups.set(baseId, {
         baseId,
-        baseName: formatModelDisplayName(baseId),
         variants: [],
       });
     }
@@ -62,13 +67,18 @@ export function groupModelsByEffort(models = []) {
     const sortedVariants = [...group.variants].sort(
       (a, b) => a.tierOrder - b.tierOrder
     );
+    const hasMultipleEfforts = sortedVariants.length > 1;
     const defaultVariant =
       sortedVariants.find((v) => v.tierKey === 'default') || sortedVariants[0];
+    const baseName = hasMultipleEfforts
+      ? formatModelDisplayName(group.baseId)
+      : defaultVariant?.name || formatModelDisplayName(defaultVariant?.id || group.baseId);
     return {
-      ...group,
+      baseId: group.baseId,
+      baseName,
       variants: sortedVariants,
       defaultModelId: defaultVariant?.id || group.baseId,
-      hasMultipleEfforts: sortedVariants.length > 1,
+      hasMultipleEfforts,
     };
   });
 }
