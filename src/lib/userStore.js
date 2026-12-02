@@ -96,17 +96,21 @@ export async function getActiveUserById(userId) {
   return sanitizePublicUser(user);
 }
 
-export async function listUsers() {
-  if (!isSupabaseConfigured()) {
-    return [];
-  }
-  const supabase = getSupabaseAdmin();
-  const today = new Intl.DateTimeFormat('en-CA', {
+function getTodayWibDate() {
+  return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Asia/Jakarta',
     year: 'numeric',
     month: '2-digit',
     day: '2-digit',
   }).format(new Date());
+}
+
+export async function listUsers() {
+  if (!isSupabaseConfigured()) {
+    return [];
+  }
+  const supabase = getSupabaseAdmin();
+  const today = getTodayWibDate();
 
   const [{ data: users, error }, { data: chatRows }, usageRes] = await Promise.all([
     supabase
@@ -276,19 +280,53 @@ export async function updateUser(id, patch = {}) {
   }
 
   const supabase = getSupabaseAdmin();
-  const { data: user, error } = await supabase
-    .from('app_users')
-    .update(updateFields)
-    .eq('id', id)
-    .select('*')
-    .single();
 
-  if (error) {
-    throw new Error(error.message);
+  if (patch.resetDailyUsage === true) {
+    const today = getTodayWibDate();
+    const { error: resetError } = await supabase.from('app_daily_usage').upsert(
+      {
+        user_id: id,
+        usage_date: today,
+        prompt_count: 0,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'user_id,usage_date' }
+    );
+    if (resetError) {
+      throw new Error(resetError.message);
+    }
+  }
+
+  let user;
+  if (Object.keys(updateFields).length > 0) {
+    const { data, error } = await supabase
+      .from('app_users')
+      .update(updateFields)
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) {
+      throw new Error(error.message);
+    }
+    user = data;
+  } else {
+    const { data, error } = await supabase
+      .from('app_users')
+      .select('*')
+      .eq('id', id)
+      .single();
+    if (error) {
+      throw new Error(error.message);
+    }
+    user = data;
   }
 
   return {
-    user: { ...sanitizePublicUser(user), is_expired: isUserExpired(user) },
+    user: {
+      ...sanitizePublicUser(user),
+      ...(patch.resetDailyUsage === true ? { prompts_used: 0 } : {}),
+      is_expired: isUserExpired(user),
+    },
     plainToken,
   };
 }

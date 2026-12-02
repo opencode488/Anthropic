@@ -404,6 +404,17 @@ export default function AdminDashboard({
                         type="button"
                         className="admin-row-btn"
                         disabled={isBusy}
+                        onClick={() => handlePatchUser(user.id, { resetDailyUsage: true })}
+                        title="Reset kuota prompt hari ini jadi 0"
+                      >
+                        <RefreshCw size={13} />
+                        <span>Reset Kuota</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="admin-row-btn"
+                        disabled={isBusy}
                         onClick={() => handlePatchUser(user.id, { extendDays: 30 })}
                         title="Perpanjang 30 hari"
                       >

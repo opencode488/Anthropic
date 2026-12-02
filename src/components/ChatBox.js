@@ -8,7 +8,6 @@ import {
   PenLine,
   GraduationCap,
   Code2,
-  Coffee,
   Lightbulb,
   FileText,
   X,
@@ -20,11 +19,20 @@ import {
   Brain,
   SlidersHorizontal,
   ChevronRight,
+  Download,
 } from 'lucide-react';
 import MarkdownRenderer from '@/components/MarkdownRenderer';
 import UploadModal from '@/components/UploadModal';
 import AnthropicLogo from '@/components/AnthropicLogo';
 import { formatModelDisplayName } from '@/lib/modelSelection';
+import { downloadDocument } from '@/lib/documentExport';
+
+function stripThinkingTags(text) {
+  return String(text || '')
+    .replace(/<think>[\s\S]*?<\/think>/g, '')
+    .replace(/<think>[\s\S]*$/g, '')
+    .trim();
+}
 
 const MAX_ATTACHMENTS = 3;
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -38,29 +46,29 @@ const TEXT_EXTENSIONS = new Set([
 
 const SUGGESTION_CHIPS = [
   {
-    label: 'Write',
-    icon: PenLine,
-    prompt: 'Help me write a clear, well-structured draft about ',
-  },
-  {
-    label: 'Learn',
-    icon: GraduationCap,
-    prompt: 'Explain step by step how ',
-  },
-  {
-    label: 'Code',
+    label: 'Buat Web',
     icon: Code2,
-    prompt: 'Write clean, production-ready code for ',
+    prompt: 'Buatkan halaman web lengkap (HTML/CSS/JS) yang modern dan responsif untuk ',
   },
   {
-    label: 'Life stuff',
-    icon: Coffee,
-    prompt: 'Help me plan and organize ',
+    label: 'Dokumen PDF',
+    icon: FileText,
+    prompt: 'Buatkan dokumen lengkap dalam format PDF tentang ',
   },
   {
-    label: "AI's choice",
+    label: 'Word (.docx)',
+    icon: PenLine,
+    prompt: 'Buatkan dokumen/proposal profesional dalam format Word (.docx) tentang ',
+  },
+  {
+    label: 'Tabel CSV',
+    icon: GraduationCap,
+    prompt: 'Buatkan tabel data rapi dalam format CSV untuk ',
+  },
+  {
+    label: 'Jelaskan',
     icon: Lightbulb,
-    prompt: 'Surprise me with an interesting idea or insight I can explore today.',
+    prompt: 'Jelaskan langkah demi langkah secara jelas dan terstruktur tentang ',
   },
 ];
 
@@ -197,6 +205,7 @@ export default function ChatBox({
   const [isLoading, setIsLoading] = useState(false);
   const [mode, setMode] = useState('chat');
   const [copiedIdx, setCopiedIdx] = useState(null);
+  const [exportingKey, setExportingKey] = useState('');
   const [editingIdx, setEditingIdx] = useState(null);
   const [editingText, setEditingText] = useState('');
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
@@ -532,11 +541,32 @@ export default function ChatBox({
 
   const handleCopyMessage = async (index, content) => {
     try {
-      await navigator.clipboard.writeText(content || '');
+      await navigator.clipboard.writeText(stripThinkingTags(content));
       setCopiedIdx(index);
       setTimeout(() => setCopiedIdx(null), 1600);
     } catch {
       // Ignore clipboard failures
+    }
+  };
+
+  const handleExportReply = async (index, content, format) => {
+    const key = `${index}:${format}`;
+    if (exportingKey) return;
+    setExportingKey(key);
+    try {
+      const clean = stripThinkingTags(content);
+      const firstLine = clean.split('\n').find((l) => l.trim()) || 'Ringkasan AI';
+      const title = firstLine.replace(/^#+\s*/, '').slice(0, 60);
+      await downloadDocument({
+        filename: `response-${index + 1}.${format}`,
+        format,
+        title,
+        content: clean,
+      });
+    } catch (err) {
+      console.error('Export reply failed:', err);
+    } finally {
+      setExportingKey('');
     }
   };
 
@@ -939,6 +969,26 @@ export default function ChatBox({
                       >
                         <RotateCcw size={12} />
                         <span>Regenerate</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="msg-action-btn"
+                        onClick={() => handleExportReply(index, msg.content, 'pdf')}
+                        disabled={Boolean(exportingKey)}
+                        title="Simpan jawaban ini sebagai PDF"
+                      >
+                        <Download size={12} />
+                        <span>{exportingKey === `${index}:pdf` ? '...' : 'PDF'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="msg-action-btn"
+                        onClick={() => handleExportReply(index, msg.content, 'docx')}
+                        disabled={Boolean(exportingKey)}
+                        title="Simpan jawaban ini sebagai Word (.docx)"
+                      >
+                        <FileText size={12} />
+                        <span>{exportingKey === `${index}:docx` ? '...' : 'Word'}</span>
                       </button>
                     </div>
                   )}

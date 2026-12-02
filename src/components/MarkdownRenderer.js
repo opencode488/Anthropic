@@ -1,13 +1,78 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { Copy, Check } from 'lucide-react';
+import {
+  Copy,
+  Check,
+  Eye,
+  Code2,
+  Download,
+  Monitor,
+  Smartphone,
+  ChevronDown,
+  ChevronRight,
+  Brain,
+} from 'lucide-react';
 import { highlightCode } from '@/lib/syntaxHighlight';
 import DocumentCard from '@/components/DocumentCard';
 
-function CodeBlock({ language, code }) {
+function buildPreviewHtml(code, lang) {
+  if (lang === 'svg') {
+    return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /><style>html,body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#ffffff;overflow:auto;}svg{max-width:100%;height:auto;}</style></head>
+<body>${code}</body>
+</html>`;
+  }
+  const trimmed = code.trim();
+  if (/^<!doctype/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) {
+    return code;
+  }
+  return `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<body>${code}</body>
+</html>`;
+}
+
+function ThinkingBlock({ text, isStreaming = false }) {
+  const [open, setOpen] = useState(false);
+  const trimmed = text.trim();
+  if (!trimmed && !isStreaming) return null;
+
+  return (
+    <div className="md-think-box">
+      <button
+        type="button"
+        className="md-think-toggle"
+        onClick={() => setOpen((prev) => !prev)}
+        aria-expanded={open}
+      >
+        <Brain size={13} style={{ color: 'var(--accent-coral)', flexShrink: 0 }} />
+        <span>
+          {isStreaming ? 'Sedang berpikir...' : 'Proses berpikir (klik untuk lihat)'}
+        </span>
+        {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+      </button>
+      {open && trimmed && <div className="md-think-body">{trimmed}</div>}
+    </div>
+  );
+}
+
+function CodeBlock({ language, code, isStreaming = false }) {
   const [copied, setCopied] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [viewportMode, setViewportMode] = useState('desktop');
+
+  const langLower = String(language || '').trim().toLowerCase();
+  const canPreview =
+    !isStreaming && (langLower === 'html' || langLower === 'htm' || langLower === 'svg');
+
   const tokens = useMemo(() => highlightCode(code, language), [code, language]);
+  const previewDoc = useMemo(
+    () => (previewOpen && canPreview ? buildPreviewHtml(code, langLower) : ''),
+    [previewOpen, canPreview, code, langLower]
+  );
 
   const handleCopy = async () => {
     try {
@@ -19,33 +84,106 @@ function CodeBlock({ language, code }) {
     }
   };
 
+  const handleDownloadCode = () => {
+    const ext = langLower === 'svg' ? 'svg' : 'html';
+    const mime = langLower === 'svg' ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
+    const blob = new Blob([code], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `preview.${ext}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div className="md-code-block">
       <div className="md-code-header">
         <span className="md-code-lang">{language || 'text'}</span>
-        <button
-          type="button"
-          className="md-code-copy-btn"
-          onClick={handleCopy}
-          aria-label="Copy code"
-        >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-          <span>{copied ? 'Copied' : 'Copy'}</span>
-        </button>
-      </div>
-      <pre className="md-code-pre">
-        <code>
-          {tokens.map((tok, idx) =>
-            tok.type === 'plain' ? (
-              tok.text
-            ) : (
-              <span key={idx} className={`tok-${tok.type}`}>
-                {tok.text}
-              </span>
-            )
+        <div className="md-code-actions">
+          {canPreview && (
+            <>
+              <button
+                type="button"
+                className={`md-code-copy-btn ${previewOpen ? 'active' : ''}`}
+                onClick={() => setPreviewOpen((prev) => !prev)}
+                aria-label={previewOpen ? 'Show code' : 'Live preview'}
+              >
+                {previewOpen ? <Code2 size={12} /> : <Eye size={12} />}
+                <span>{previewOpen ? 'Code' : 'Preview'}</span>
+              </button>
+              <button
+                type="button"
+                className="md-code-copy-btn"
+                onClick={handleDownloadCode}
+                title={`Download .${langLower === 'svg' ? 'svg' : 'html'}`}
+                aria-label="Download file"
+              >
+                <Download size={12} />
+              </button>
+            </>
           )}
-        </code>
-      </pre>
+          <button
+            type="button"
+            className="md-code-copy-btn"
+            onClick={handleCopy}
+            aria-label="Copy code"
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+            <span>{copied ? 'Copied' : 'Copy'}</span>
+          </button>
+        </div>
+      </div>
+
+      {previewOpen && canPreview ? (
+        <div className="md-preview-shell">
+          <div className="md-preview-bar">
+            <span className="md-preview-label">Live Preview (Sandboxed)</span>
+            <div className="md-preview-devices">
+              <button
+                type="button"
+                className={`md-code-copy-btn ${viewportMode === 'desktop' ? 'active' : ''}`}
+                onClick={() => setViewportMode('desktop')}
+                title="Desktop view"
+              >
+                <Monitor size={12} />
+              </button>
+              <button
+                type="button"
+                className={`md-code-copy-btn ${viewportMode === 'mobile' ? 'active' : ''}`}
+                onClick={() => setViewportMode('mobile')}
+                title="Mobile view"
+              >
+                <Smartphone size={12} />
+              </button>
+            </div>
+          </div>
+          <div className="md-preview-canvas">
+            <iframe
+              className={`md-preview-frame ${viewportMode === 'mobile' ? 'mobile' : ''}`}
+              sandbox="allow-scripts"
+              srcDoc={previewDoc}
+              title="Live Web Preview"
+            />
+          </div>
+        </div>
+      ) : (
+        <pre className="md-code-pre">
+          <code>
+            {tokens.map((tok, idx) =>
+              tok.type === 'plain' ? (
+                tok.text
+              ) : (
+                <span key={idx} className={`tok-${tok.type}`}>
+                  {tok.text}
+                </span>
+              )
+            )}
+          </code>
+        </pre>
+      )}
     </div>
   );
 }
@@ -274,61 +412,133 @@ function renderMarkdownBlocks(text, keyPrefix) {
  * Safe zero-dependency Markdown renderer with fenced code block copy support.
  */
 export default function MarkdownRenderer({ content = '' }) {
-  const segments = [];
-  const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g;
-  let lastIndex = 0;
-  let match;
-  let segIdx = 0;
+  // Split optional <think>...</think> blocks first (including unclosed <think> during streaming)
+  const partsWithThinking = [];
+  const thinkRe = /<think>([\s\S]*?)<\/think>/g;
+  let thinkLast = 0;
+  let tMatch;
+  let tIdx = 0;
 
-  while ((match = fenceRegex.exec(content)) !== null) {
-    if (match.index > lastIndex) {
-      segments.push({
-        type: 'markdown',
-        value: content.slice(lastIndex, match.index),
-        key: `md-${segIdx++}`,
+  while ((tMatch = thinkRe.exec(content)) !== null) {
+    if (tMatch.index > thinkLast) {
+      partsWithThinking.push({
+        kind: 'markdown',
+        value: content.slice(thinkLast, tMatch.index),
+        key: `mk-${tIdx++}`,
       });
     }
-    segments.push({
-      type: 'code',
-      language: match[1] || 'text',
-      value: match[2].replace(/\n$/, ''),
+    partsWithThinking.push({
+      kind: 'think',
+      value: tMatch[1],
       isStreaming: false,
-      key: `code-${segIdx++}`,
+      key: `th-${tIdx++}`,
     });
-    lastIndex = fenceRegex.lastIndex;
+    thinkLast = thinkRe.lastIndex;
   }
 
-  if (lastIndex < content.length) {
-    const remaining = content.slice(lastIndex);
-    // Handle an unclosed fenced code block while still streaming
-    const openFence = remaining.match(/^([\s\S]*?)```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*)$/);
-    if (openFence) {
-      if (openFence[1]) {
+  if (thinkLast < content.length) {
+    const tail = content.slice(thinkLast);
+    const openThink = tail.match(/^([\s\S]*?)<think>([\s\S]*)$/);
+    if (openThink) {
+      if (openThink[1]) {
+        partsWithThinking.push({
+          kind: 'markdown',
+          value: openThink[1],
+          key: `mk-${tIdx++}`,
+        });
+      }
+      partsWithThinking.push({
+        kind: 'think',
+        value: openThink[2],
+        isStreaming: true,
+        key: `th-${tIdx++}`,
+      });
+    } else {
+      partsWithThinking.push({
+        kind: 'markdown',
+        value: tail,
+        key: `mk-${tIdx++}`,
+      });
+    }
+  }
+
+  const segments = [];
+  let segIdx = 0;
+
+  for (const part of partsWithThinking) {
+    if (part.kind === 'think') {
+      segments.push({
+        type: 'think',
+        value: part.value,
+        isStreaming: part.isStreaming,
+        key: part.key,
+      });
+      continue;
+    }
+
+    const chunk = part.value;
+    const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = fenceRegex.exec(chunk)) !== null) {
+      if (match.index > lastIndex) {
         segments.push({
           type: 'markdown',
-          value: openFence[1],
+          value: chunk.slice(lastIndex, match.index),
           key: `md-${segIdx++}`,
         });
       }
       segments.push({
         type: 'code',
-        language: openFence[2] || 'text',
-        value: openFence[3],
-        isStreaming: true,
+        language: match[1] || 'text',
+        value: match[2].replace(/\n$/, ''),
+        isStreaming: false,
         key: `code-${segIdx++}`,
       });
-    } else {
-      segments.push({
-        type: 'markdown',
-        value: remaining,
-        key: `md-${segIdx++}`,
-      });
+      lastIndex = fenceRegex.lastIndex;
+    }
+
+    if (lastIndex < chunk.length) {
+      const remaining = chunk.slice(lastIndex);
+      const openFence = remaining.match(/^([\s\S]*?)```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*)$/);
+      if (openFence) {
+        if (openFence[1]) {
+          segments.push({
+            type: 'markdown',
+            value: openFence[1],
+            key: `md-${segIdx++}`,
+          });
+        }
+        segments.push({
+          type: 'code',
+          language: openFence[2] || 'text',
+          value: openFence[3],
+          isStreaming: true,
+          key: `code-${segIdx++}`,
+        });
+      } else {
+        segments.push({
+          type: 'markdown',
+          value: remaining,
+          key: `md-${segIdx++}`,
+        });
+      }
     }
   }
 
   return (
     <div className="md-root">
       {segments.map((seg) => {
+        if (seg.type === 'think') {
+          return (
+            <ThinkingBlock
+              key={seg.key}
+              text={seg.value}
+              isStreaming={seg.isStreaming}
+            />
+          );
+        }
         if (seg.type !== 'code') {
           return (
             <React.Fragment key={seg.key}>
@@ -347,7 +557,14 @@ export default function MarkdownRenderer({ content = '' }) {
             />
           );
         }
-        return <CodeBlock key={seg.key} language={seg.language} code={seg.value} />;
+        return (
+          <CodeBlock
+            key={seg.key}
+            language={seg.language}
+            code={seg.value}
+            isStreaming={seg.isStreaming}
+          />
+        );
       })}
     </div>
   );

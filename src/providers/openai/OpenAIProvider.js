@@ -135,12 +135,26 @@ export default class OpenAIProvider extends AIProvider {
 
       const toolCallsByIndex = new Map();
       let assistantText = '';
+      let isThinking = false;
 
       for await (const chunk of stream) {
         const delta = chunk.choices?.[0]?.delta;
         if (!delta) continue;
 
+        const reasoningChunk = delta.reasoning_content || delta.reasoning || '';
+        if (reasoningChunk) {
+          if (!isThinking) {
+            isThinking = true;
+            yield '<think>\n';
+          }
+          yield reasoningChunk;
+        }
+
         if (delta.content) {
+          if (isThinking) {
+            isThinking = false;
+            yield '\n</think>\n\n';
+          }
           assistantText += delta.content;
           yield delta.content;
         }
@@ -165,6 +179,11 @@ export default class OpenAIProvider extends AIProvider {
             }
           }
         }
+      }
+
+      if (isThinking) {
+        isThinking = false;
+        yield '\n</think>\n\n';
       }
 
       const collectedToolCalls = Array.from(toolCallsByIndex.values()).filter(
