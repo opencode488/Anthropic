@@ -1487,6 +1487,51 @@ body {
   color: #e6e4de;
 }
 
+.tok-comment {
+  color: #7c7b74;
+  font-style: italic;
+}
+
+.tok-keyword {
+  color: #c678dd;
+}
+
+.tok-tag {
+  color: #e5786d;
+}
+
+.tok-attr {
+  color: #e5c07b;
+}
+
+.tok-property {
+  color: #6cb6ff;
+}
+
+.tok-string {
+  color: #98c379;
+}
+
+.tok-number {
+  color: #d19a66;
+}
+
+.tok-function {
+  color: #61afef;
+}
+
+.tok-type {
+  color: #e5c07b;
+}
+
+.tok-operator {
+  color: #56b6c2;
+}
+
+.tok-punctuation {
+  color: #9a988e;
+}
+
 .md-table-wrap {
   overflow-x: auto;
   border: 1px solid var(--border-subtle);

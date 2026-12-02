@@ -1,10 +1,12 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import { Copy, Check } from 'lucide-react';
+import { highlightCode } from '@/lib/syntaxHighlight';
 
 function CodeBlock({ language, code }) {
   const [copied, setCopied] = useState(false);
+  const tokens = useMemo(() => highlightCode(code, language), [code, language]);
 
   const handleCopy = async () => {
     try {
@@ -31,7 +33,17 @@ function CodeBlock({ language, code }) {
         </button>
       </div>
       <pre className="md-code-pre">
-        <code>{code}</code>
+        <code>
+          {tokens.map((tok, idx) =>
+            tok.type === 'plain' ? (
+              tok.text
+            ) : (
+              <span key={idx} className={`tok-${tok.type}`}>
+                {tok.text}
+              </span>
+            )
+          )}
+        </code>
       </pre>
     </div>
   );
