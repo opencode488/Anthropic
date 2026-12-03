@@ -842,6 +842,13 @@ export default function ChatBox({
     lastAssistantModel && model && lastAssistantModel !== model
   );
 
+  const attachedImagesUpTo = (msgIndex) =>
+    messages
+      .slice(0, msgIndex)
+      .filter((m) => m.role === 'user' && Array.isArray(m.attachments))
+      .flatMap((m) => m.attachments)
+      .filter((att) => att.kind === 'image' && att.dataUrl);
+
   return (
     <div className="chat-stage">
       <div className="chat-scroll">
@@ -937,7 +944,11 @@ export default function ChatBox({
                   )}
                   <div className="msg-assistant-body">
                     {msg.content ? (
-                      <MarkdownRenderer content={msg.content} />
+                      <MarkdownRenderer
+                        content={msg.content}
+                        isStreaming={isLoading && index === messages.length - 1}
+                        attachedImages={attachedImagesUpTo(index)}
+                      />
                     ) : isLoading && index === messages.length - 1 ? (
                       <div className="thinking-indicator" role="status" aria-live="polite">
                         <span>Thinking</span>

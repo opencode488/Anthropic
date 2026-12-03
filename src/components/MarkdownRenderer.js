@@ -16,22 +16,49 @@ import {
 import { highlightCode } from '@/lib/syntaxHighlight';
 import DocumentCard from '@/components/DocumentCard';
 
-function buildPreviewHtml(code, lang) {
+function resolveAttachedImages(code, attachedImages = []) {
+  if (!Array.isArray(attachedImages) || attachedImages.length === 0) {
+    return code;
+  }
+  let resolved = String(code || '');
+  attachedImages.forEach((img, idx) => {
+    if (!img?.dataUrl) return;
+    const tokenRe = new RegExp(`attached-image-${idx + 1}\\b`, 'gi');
+    resolved = resolved.replace(tokenRe, img.dataUrl);
+    if (img.name) {
+      const escapedName = img.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      resolved = resolved.replace(
+        new RegExp(`(["'])([^"']*\\/)?${escapedName}\\1`, 'gi'),
+        `$1${img.dataUrl}$1`
+      );
+    }
+  });
+  if (attachedImages[0]?.dataUrl) {
+    resolved = resolved.replace(
+      /(["'])(?:\.?\/)?(?:images?\/|assets?\/)?logo\.(?:png|jpe?g|webp|svg|gif)\1/gi,
+      `$1${attachedImages[0].dataUrl}$1`
+    );
+  }
+  return resolved;
+}
+
+function buildPreviewHtml(code, lang, attachedImages = []) {
+  const hydrated = resolveAttachedImages(code, attachedImages);
   if (lang === 'svg') {
     return `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8" /><style>html,body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#ffffff;overflow:auto;}svg{max-width:100%;height:auto;}</style></head>
-<body>${code}</body>
+<body>${hydrated}</body>
 </html>`;
   }
-  const trimmed = code.trim();
+  const trimmed = hydrated.trim();
   if (/^<!doctype/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) {
-    return code;
+    return hydrated;
   }
   return `<!DOCTYPE html>
 <html>
 <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
-<body>${code}</body>
+<body>${hydrated}</body>
 </html>`;
 }
 
@@ -59,7 +86,7 @@ function ThinkingBlock({ text, isStreaming = false }) {
   );
 }
 
-function CodeBlock({ language, code, isStreaming = false }) {
+function CodeBlock({ language, code, isStreaming = false, attachedImages = [] }) {
   const [copied, setCopied] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [viewportMode, setViewportMode] = useState('desktop');
@@ -70,8 +97,8 @@ function CodeBlock({ language, code, isStreaming = false }) {
 
   const tokens = useMemo(() => highlightCode(code, language), [code, language]);
   const previewDoc = useMemo(
-    () => (previewOpen && canPreview ? buildPreviewHtml(code, langLower) : ''),
-    [previewOpen, canPreview, code, langLower]
+    () => (previewOpen && canPreview ? buildPreviewHtml(code, langLower, attachedImages) : ''),
+    [previewOpen, canPreview, code, langLower, attachedImages]
   );
 
   const handleCopy = async () => {
@@ -87,7 +114,8 @@ function CodeBlock({ language, code, isStreaming = false }) {
   const handleDownloadCode = () => {
     const ext = langLower === 'svg' ? 'svg' : 'html';
     const mime = langLower === 'svg' ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
-    const blob = new Blob([code], { type: mime });
+    const exportSource = resolveAttachedImages(code, attachedImages);
+    const blob = new Blob([exportSource], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -101,7 +129,10 @@ function CodeBlock({ language, code, isStreaming = false }) {
   return (
     <div className="md-code-block">
       <div className="md-code-header">
-        <span className="md-code-lang">{language || 'text'}</span>
+        <span className="md-code-lang">
+          {language || 'text'}
+          {isStreaming ? ` · ${code.split('\n').length} baris...` : ''}
+        </span>
         <div className="md-code-actions">
           {canPreview && (
             <>
@@ -422,7 +453,11 @@ function renderMarkdownBlocks(text, keyPrefix) {
 /**
  * Safe zero-dependency Markdown renderer with fenced code block copy support.
  */
-export default function MarkdownRenderer({ content = '' }) {
+export default function MarkdownRenderer({
+  content = '',
+  isStreaming = false,
+  attachedImages = [],
+}) {
   // Split optional <think>...</think> blocks first (including unclosed <think> during streaming)
   const partsWithThinking = [];
   const thinkRe = /<think>([\s\S]*?)<\/think>/g;
@@ -461,7 +496,7 @@ export default function MarkdownRenderer({ content = '' }) {
       partsWithThinking.push({
         kind: 'think',
         value: openThink[2],
-        isStreaming: true,
+        isStreaming,
         key: `th-${tIdx++}`,
       });
     } else {
@@ -525,7 +560,7 @@ export default function MarkdownRenderer({ content = '' }) {
           type: 'code',
           language: openFence[2] || 'text',
           value: openFence[3],
-          isStreaming: true,
+          isStreaming,
           key: `code-${segIdx++}`,
         });
       } else {
@@ -574,6 +609,7 @@ export default function MarkdownRenderer({ content = '' }) {
             language={seg.language}
             code={seg.value}
             isStreaming={seg.isStreaming}
+            attachedImages={attachedImages}
           />
         );
       })}
