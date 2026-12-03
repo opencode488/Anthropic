@@ -28,7 +28,10 @@ export default async function Home() {
     initialMemories,
     initialQuota,
   ] = await Promise.all([
-    getModelsData(false),
+    Promise.race([
+      getModelsData(false),
+      new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+    ]),
     listChats(auth.userId),
     activeChatId ? getChat(activeChatId, auth.userId) : Promise.resolve(null),
     getSettings(auth.userId),

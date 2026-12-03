@@ -35,8 +35,19 @@ export default class OpenAIProvider extends AIProvider {
       return [];
     }
 
+    if (this.allowedModels && this.allowedModels.size > 0) {
+      return Array.from(this.allowedModels)
+        .sort((a, b) => a.localeCompare(b))
+        .map((id) => ({
+          id,
+          name: formatModelDisplayName(id),
+          provider: this.name,
+          available: true,
+        }));
+    }
+
     try {
-      const response = await this.client.models.list();
+      const response = await this.client.models.list({ timeout: 6000 });
       
       const modelsList = response.data || [];
 
