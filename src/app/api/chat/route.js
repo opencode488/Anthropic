@@ -61,7 +61,12 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Provider not configured' }, { status: 403 });
     }
 
-    const quota = await consumePromptQuota(auth.userId, auth.dailyLimit, auth.role);
+    const [quota, settings, memories] = await Promise.all([
+      consumePromptQuota(auth.userId, auth.dailyLimit, auth.role),
+      getSettings(auth.userId),
+      listMemories(auth.userId),
+    ]);
+
     if (!quota.allowed) {
       return NextResponse.json(
         {
@@ -70,11 +75,6 @@ export async function POST(request) {
         { status: 429 }
       );
     }
-
-    const [settings, memories] = await Promise.all([
-      getSettings(auth.userId),
-      listMemories(auth.userId),
-    ]);
 
     const systemBlocks = [
       [

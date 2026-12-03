@@ -119,6 +119,7 @@ export default function ChatWorkspace({
   const activeChatIdRef = useRef(initialActiveChat?.id || null);
   const saveChainRef = useRef(Promise.resolve());
   const profileMenuRef = useRef(null);
+  const chatCacheRef = useRef(new Map());
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId;
@@ -200,6 +201,7 @@ export default function ChatWorkspace({
           if (!res.ok) return;
           const { chat } = await res.json();
           if (chat?.id) {
+            chatCacheRef.current.set(chat.id, chat);
             activeChatIdRef.current = chat.id;
             setActiveChatId(chat.id);
             setActiveChatPersistence(chat.id);
@@ -238,96 +240,152 @@ export default function ChatWorkspace({
 
   const handleSelectChat = useCallback(
     async (chatId) => {
-      if (!chatId || loadingChatId) return;
-      setLoadingChatId(chatId);
+      if (!chatId) return;
+      setMobileSidebarOpen(false);
+      activeChatIdRef.current = chatId;
+      setActiveChatId(chatId);
+      setActiveChatPersistence(chatId);
+
+      const cached = chatCacheRef.current.get(chatId);
+      if (cached) {
+        setMessages(cached.messages || []);
+        if (cached.model) setSelectedModel(cached.model);
+        if (cached.provider) setSelectedProvider(cached.provider);
+      } else {
+        setLoadingChatId(chatId);
+      }
+
       try {
         const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`);
         if (!res.ok) return;
         const { chat } = await res.json();
         if (chat) {
-          activeChatIdRef.current = chat.id;
-          setActiveChatId(chat.id);
-          setMessages(chat.messages || []);
-          setActiveChatPersistence(chat.id);
-
-          if (chat.model) {
-            setSelectedModel(chat.model);
+          chatCacheRef.current.set(chat.id, chat);
+          if (activeChatIdRef.current === chat.id) {
+            setMessages(chat.messages || []);
+            setActiveChatPersistence(chat.id);
+            if (chat.model) setSelectedModel(chat.model);
+            if (chat.provider) setSelectedProvider(chat.provider);
           }
-          if (chat.provider) {
-            setSelectedProvider(chat.provider);
-          }
-          setMobileSidebarOpen(false);
         }
       } catch (err) {
         console.error('Failed to load chat:', err);
       } finally {
-        setLoadingChatId(null);
+        setLoadingChatId((prev) => (prev === chatId ? null : prev));
       }
     },
-    [loadingChatId]
+    []
   );
 
   const handleDeleteChat = useCallback(async (e, chatId) => {
     e.stopPropagation();
+    const prevChats = chats;
+    const wasActive = activeChatIdRef.current === chatId;
+    const prevMessages = messages;
+    const prevCached = chatCacheRef.current.get(chatId);
+
+    // Optimistic immediate removal
+    chatCacheRef.current.delete(chatId);
+    setChats((prev) => prev.filter((c) => c.id !== chatId));
+    if (wasActive) {
+      activeChatIdRef.current = null;
+      setActiveChatId(null);
+      setMessages([]);
+      setActiveChatPersistence(null);
+      saveLocalBackup(null, []);
+    }
+
     try {
       const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
         method: 'DELETE',
       });
-      if (!res.ok) return;
-
-      setChats((prev) => prev.filter((c) => c.id !== chatId));
-      if (activeChatIdRef.current === chatId) {
-        activeChatIdRef.current = null;
-        setActiveChatId(null);
-        setMessages([]);
-        setActiveChatPersistence(null);
-        saveLocalBackup(null, []);
+      if (!res.ok) {
+        throw new Error('Delete failed');
       }
     } catch (err) {
       console.error('Failed to delete chat:', err);
+      if (prevCached) chatCacheRef.current.set(chatId, prevCached);
+      setChats(prevChats);
+      if (wasActive) {
+        activeChatIdRef.current = chatId;
+        setActiveChatId(chatId);
+        setMessages(prevMessages);
+        setActiveChatPersistence(chatId);
+      }
     }
-  }, []);
+  }, [chats, messages]);
 
   const handleSaveSettings = useCallback(async (nextSettings) => {
-    const res = await fetch('/api/settings', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(nextSettings),
-    });
-    if (res.ok) {
-      const json = await res.json();
-      setSettings(json.settings);
+    const prevSettings = settings;
+    setSettings((prev) => ({ ...prev, ...nextSettings }));
+    try {
+      const res = await fetch('/api/settings', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(nextSettings),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setSettings(json.settings);
+      } else {
+        setSettings(prevSettings);
+      }
+    } catch {
+      setSettings(prevSettings);
     }
-  }, []);
+  }, [settings]);
 
   const handleAddMemory = useCallback(async (fact) => {
-    const res = await fetch('/api/memory', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fact }),
-    });
-    if (res.ok) {
-      const json = await res.json();
-      setMemories(json.memories || []);
+    const tempId = `temp-${Date.now()}`;
+    const optimistic = { id: tempId, fact, createdAt: new Date().toISOString() };
+    setMemories((prev) => [optimistic, ...prev]);
+    try {
+      const res = await fetch('/api/memory', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ fact }),
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setMemories(json.memories || []);
+      } else {
+        setMemories((prev) => prev.filter((m) => m.id !== tempId));
+      }
+    } catch {
+      setMemories((prev) => prev.filter((m) => m.id !== tempId));
     }
   }, []);
 
   const handleDeleteMemory = useCallback(async (id) => {
-    const res = await fetch(`/api/memory?id=${encodeURIComponent(id)}`, {
-      method: 'DELETE',
-    });
-    if (res.ok) {
-      const json = await res.json();
-      setMemories(json.memories || []);
+    const prevMemories = memories;
+    setMemories((prev) => prev.filter((m) => m.id !== id));
+    try {
+      const res = await fetch(`/api/memory?id=${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      });
+      if (res.ok) {
+        const json = await res.json();
+        setMemories(json.memories || []);
+      } else {
+        setMemories(prevMemories);
+      }
+    } catch {
+      setMemories(prevMemories);
     }
-  }, []);
+  }, [memories]);
 
   const handleClearMemories = useCallback(async () => {
-    const res = await fetch('/api/memory', { method: 'DELETE' });
-    if (res.ok) {
-      setMemories([]);
+    const prevMemories = memories;
+    setMemories([]);
+    try {
+      const res = await fetch('/api/memory', { method: 'DELETE' });
+      if (!res.ok) {
+        setMemories(prevMemories);
+      }
+    } catch {
+      setMemories(prevMemories);
     }
-  }, []);
+  }, [memories]);
 
   const handleLogout = useCallback(async () => {
     await fetch('/api/auth', { method: 'DELETE' });

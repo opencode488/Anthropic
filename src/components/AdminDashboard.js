@@ -56,6 +56,7 @@ export default function AdminDashboard({
 
   const [revealedToken, setRevealedToken] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [openingChat, setOpeningChat] = useState(false);
 
   const reloadUsers = async () => {
     try {
@@ -114,8 +115,30 @@ export default function AdminDashboard({
   };
 
   const handlePatchUser = async (id, patch, labelForToken = '') => {
-    setBusyId(id);
+    const prevUsers = users;
+    const isOptimisticPatch =
+      typeof patch.is_active === 'boolean' ||
+      patch.daily_limit !== undefined ||
+      patch.resetDailyUsage === true;
+
     setError('');
+    if (isOptimisticPatch) {
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === id
+            ? {
+                ...u,
+                ...(typeof patch.is_active === 'boolean' ? { is_active: patch.is_active } : {}),
+                ...(patch.daily_limit !== undefined ? { daily_limit: patch.daily_limit } : {}),
+                ...(patch.resetDailyUsage === true ? { prompts_used: 0 } : {}),
+              }
+            : u
+        )
+      );
+    } else {
+      setBusyId(id);
+    }
+
     try {
       const res = await fetch(`/api/admin/users/${encodeURIComponent(id)}`, {
         method: 'PATCH',
@@ -124,6 +147,7 @@ export default function AdminDashboard({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok) {
+        if (isOptimisticPatch) setUsers(prevUsers);
         setError(json?.error || 'Gagal memperbarui user');
         return;
       }
@@ -134,26 +158,30 @@ export default function AdminDashboard({
         setRevealedToken({ name: labelForToken || json.user.name, token: json.plainToken });
         setCopiedToken(false);
       }
+    } catch {
+      if (isOptimisticPatch) setUsers(prevUsers);
+      setError('Gagal terhubung ke server');
     } finally {
       setBusyId(null);
     }
   };
 
   const handleDeleteUser = async (id, userName) => {
-    setBusyId(id);
+    const prevUsers = users;
     setError('');
+    setUsers((prev) => prev.filter((u) => u.id !== id));
     try {
       const res = await fetch(`/api/admin/users/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
       if (!res.ok) {
         const json = await res.json().catch(() => null);
+        setUsers(prevUsers);
         setError(json?.error || `Gagal menghapus ${userName}`);
-        return;
       }
-      setUsers((prev) => prev.filter((u) => u.id !== id));
-    } finally {
-      setBusyId(null);
+    } catch {
+      setUsers(prevUsers);
+      setError(`Gagal menghapus ${userName}`);
     }
   };
 
@@ -193,9 +221,13 @@ export default function AdminDashboard({
         </div>
 
         <div className="admin-header-actions">
-          <Link href="/" className="admin-nav-btn">
+          <Link
+            href="/"
+            className="admin-nav-btn"
+            onClick={() => setOpeningChat(true)}
+          >
             <ArrowLeft size={14} />
-            <span>Open Chat</span>
+            <span>{openingChat ? 'Opening...' : 'Open Chat'}</span>
           </Link>
           <button type="button" className="admin-nav-btn" onClick={handleLogout}>
             <LogOut size={14} />

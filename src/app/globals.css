@@ -23,9 +23,15 @@
 }
 
 button,
+a,
+select,
 input,
 textarea {
   touch-action: manipulation;
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 html,
