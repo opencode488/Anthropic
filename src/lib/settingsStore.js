@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from './supabaseAdmin.js';
-import { shouldUseSupabase } from './userStore.js';
+import { shouldUseSupabase, resolveStorageUserId } from './userStore.js';
 import { getUserDataPath } from './dataDir.js';
 
 const DEFAULT_SETTINGS = {
@@ -38,12 +38,13 @@ export function sanitizeSettings(input = {}) {
 }
 
 export async function getSettings(userId = 'default') {
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('app_settings')
       .select('language, memory_enabled')
-      .eq('user_id', userId)
+      .eq('user_id', storageUserId)
       .maybeSingle();
 
     if (error) throw new Error(error.message);
@@ -67,7 +68,8 @@ export async function getSettings(userId = 'default') {
 }
 
 export async function saveSettings(input, userId = 'default') {
-  const current = await getSettings(userId);
+  const storageUserId = await resolveStorageUserId(userId);
+  const current = await getSettings(storageUserId);
   const allowedTenantPatch = {};
   if (typeof input?.language === 'string') {
     allowedTenantPatch.language = input.language;
@@ -78,11 +80,11 @@ export async function saveSettings(input, userId = 'default') {
 
   const next = sanitizeSettings({ ...current, ...allowedTenantPatch });
 
-  if (shouldUseSupabase(userId)) {
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { error } = await supabase.from('app_settings').upsert(
       {
-        user_id: userId,
+        user_id: storageUserId,
         language: next.language,
         memory_enabled: next.memoryEnabled,
         updated_at: new Date().toISOString(),

@@ -103,16 +103,16 @@ function readAsDataURL(file) {
 async function prepareImageDataUrl(file) {
   const rawUrl = await readAsDataURL(file);
   const compressible = ['image/jpeg', 'image/png', 'image/webp'].includes(file.type);
-  if (!compressible || file.size <= 800 * 1024) {
+  if (!compressible || file.size <= 350 * 1024) {
     return rawUrl;
   }
 
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 1280;
+      const maxDim = 1024;
       const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      if (scale === 1 && file.size <= 1.2 * 1024 * 1024) {
+      if (scale === 1 && file.size <= 500 * 1024) {
         resolve(rawUrl);
         return;
       }

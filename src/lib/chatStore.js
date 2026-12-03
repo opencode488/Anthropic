@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from './supabaseAdmin.js';
-import { shouldUseSupabase } from './userStore.js';
+import { shouldUseSupabase, resolveStorageUserId } from './userStore.js';
 import { getUserDataPath } from './dataDir.js';
 
 const VALID_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -45,12 +45,13 @@ function deriveChatTitle(messages, explicitTitle) {
 }
 
 export async function listChats(userId = 'default') {
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('app_chats')
       .select('id, title, provider, model, created_at, updated_at, messages')
-      .eq('user_id', userId)
+      .eq('user_id', storageUserId)
       .order('updated_at', { ascending: false });
 
     if (error) throw new Error(error.message);
@@ -109,13 +110,14 @@ export async function getChat(id, userId = 'default') {
     return null;
   }
 
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('app_chats')
       .select('id, title, provider, model, messages, created_at, updated_at')
       .eq('id', id)
-      .eq('user_id', userId)
+      .eq('user_id', storageUserId)
       .maybeSingle();
 
     if (error || !data) return null;
@@ -140,14 +142,15 @@ export async function getChat(id, userId = 'default') {
 }
 
 export async function saveChat({ id, title, provider, model, messages }, userId = 'default') {
+  const storageUserId = await resolveStorageUserId(userId);
   let safeId = id && VALID_ID_RE.test(id) ? id : crypto.randomUUID();
-  const existing = await getChat(safeId, userId);
+  const existing = await getChat(safeId, storageUserId);
   const now = new Date().toISOString();
   const normalizedMessages = Array.isArray(messages)
     ? messages
     : (existing?.messages || []);
 
-  if (shouldUseSupabase(userId) && id && !existing) {
+  if (shouldUseSupabase(storageUserId) && id && !existing) {
     // Prevent overwriting another user's chat ID on conflict
     const supabase = getSupabaseAdmin();
     const { data: conflictRow } = await supabase
@@ -170,7 +173,7 @@ export async function saveChat({ id, title, provider, model, messages }, userId 
     messages: normalizedMessages,
   };
 
-  if (shouldUseSupabase(userId)) {
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     if (existing) {
       const { error } = await supabase
@@ -183,12 +186,12 @@ export async function saveChat({ id, title, provider, model, messages }, userId 
           updated_at: chatRecord.updatedAt,
         })
         .eq('id', chatRecord.id)
-        .eq('user_id', userId);
+        .eq('user_id', storageUserId);
       if (error) throw new Error(error.message);
     } else {
       const { error } = await supabase.from('app_chats').insert({
         id: chatRecord.id,
-        user_id: userId,
+        user_id: storageUserId,
         title: chatRecord.title,
         provider: chatRecord.provider,
         model: chatRecord.model,
@@ -215,13 +218,14 @@ export async function deleteChat(id, userId = 'default') {
     return false;
   }
 
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { error } = await supabase
       .from('app_chats')
       .delete()
       .eq('id', id)
-      .eq('user_id', userId);
+      .eq('user_id', storageUserId);
     if (error) throw new Error(error.message);
     return true;
   }
@@ -236,12 +240,13 @@ export async function deleteChat(id, userId = 'default') {
 }
 
 export async function listRecentAttachments(userId = 'default', limit = 25) {
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('app_chats')
       .select('title, updated_at, messages')
-      .eq('user_id', userId)
+      .eq('user_id', storageUserId)
       .order('updated_at', { ascending: false })
       .limit(15);
 

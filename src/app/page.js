@@ -18,12 +18,12 @@ export default async function Home() {
   }
 
   const cookieStore = await cookies();
-  const activeChatId = cookieStore.get('agent_ai_chat_id')?.value || '';
+  const activeChatCookie = cookieStore.get('agent_ai_chat_id')?.value || '';
 
   const [
     initialModelsData,
     initialChats,
-    initialActiveChat,
+    requestedActiveChat,
     initialSettings,
     initialMemories,
     initialQuota,
@@ -33,11 +33,18 @@ export default async function Home() {
       new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
     ]),
     listChats(auth.userId),
-    activeChatId ? getChat(activeChatId, auth.userId) : Promise.resolve(null),
+    activeChatCookie && activeChatCookie !== 'new'
+      ? getChat(activeChatCookie, auth.userId)
+      : Promise.resolve(null),
     getSettings(auth.userId),
     listMemories(auth.userId),
     getUserQuotaStatus(auth.userId, auth.dailyLimit, auth.role),
   ]);
+
+  let initialActiveChat = requestedActiveChat;
+  if (!initialActiveChat && activeChatCookie !== 'new' && initialChats.length > 0) {
+    initialActiveChat = await getChat(initialChats[0].id, auth.userId);
+  }
 
   return (
     <ChatWorkspace

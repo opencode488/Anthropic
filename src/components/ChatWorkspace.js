@@ -233,7 +233,7 @@ export default function ChatWorkspace({
     activeChatIdRef.current = null;
     setActiveChatId(null);
     setMessages([]);
-    setActiveChatPersistence(null);
+    setActiveChatPersistence('new');
     saveLocalBackup(null, []);
     setMobileSidebarOpen(false);
   }, []);

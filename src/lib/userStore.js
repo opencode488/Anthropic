@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { getSupabaseAdmin, isSupabaseConfigured } from './supabaseAdmin.js';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const ADMIN_STORAGE_UUID = '00000000-0000-4000-8000-000000000001';
 
 export function isUuid(value) {
   return typeof value === 'string' && UUID_RE.test(value);
@@ -9,6 +10,52 @@ export function isUuid(value) {
 
 export function shouldUseSupabase(userId) {
   return isSupabaseConfigured() && isUuid(userId);
+}
+
+async function ensureAdminStorageRow() {
+  if (!isSupabaseConfigured()) return false;
+  if (globalThis.__agentAiAdminRowReady) return true;
+
+  const supabase = getSupabaseAdmin();
+  const { data } = await supabase
+    .from('app_users')
+    .select('id')
+    .eq('id', ADMIN_STORAGE_UUID)
+    .maybeSingle();
+
+  if (!data) {
+    const adminName = (process.env.ADMIN_USERNAME || 'admin').trim() || 'admin';
+    const { error } = await supabase.from('app_users').upsert(
+      {
+        id: ADMIN_STORAGE_UUID,
+        name: `__admin_${adminName}__`,
+        token_hash: '__admin_internal_no_token_login__',
+        token_preview: 'admin',
+        is_active: false,
+      },
+      { onConflict: 'id' }
+    );
+    if (error) {
+      return false;
+    }
+  }
+
+  globalThis.__agentAiAdminRowReady = true;
+  return true;
+}
+
+/**
+ * Map logical user IDs ('admin' or tenant UUID) to the persistent Supabase user UUID
+ * so admin chats, settings, and memories also survive browser close and serverless restarts.
+ */
+export async function resolveStorageUserId(userId) {
+  if (!isSupabaseConfigured()) return userId;
+  if (isUuid(userId)) return userId;
+  if (userId === 'admin') {
+    const ok = await ensureAdminStorageRow();
+    return ok ? ADMIN_STORAGE_UUID : userId;
+  }
+  return userId;
 }
 
 export function generateUserToken() {
@@ -116,8 +163,9 @@ export async function listUsers() {
     supabase
       .from('app_users')
       .select('*')
+      .neq('id', ADMIN_STORAGE_UUID)
       .order('created_at', { ascending: false }),
-    supabase.from('app_chats').select('user_id'),
+    supabase.from('app_chats').select('user_id').neq('user_id', ADMIN_STORAGE_UUID),
     supabase
       .from('app_daily_usage')
       .select('user_id, prompt_count')

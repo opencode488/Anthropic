@@ -2,7 +2,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
 import { getSupabaseAdmin } from './supabaseAdmin.js';
-import { shouldUseSupabase } from './userStore.js';
+import { shouldUseSupabase, resolveStorageUserId } from './userStore.js';
 import { getUserDataPath } from './dataDir.js';
 
 const MAX_MEMORIES = 50;
@@ -19,12 +19,13 @@ async function writeAtomic(filePath, data) {
 }
 
 export async function listMemories(userId = 'default') {
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('app_memories')
       .select('id, fact, created_at')
-      .eq('user_id', userId)
+      .eq('user_id', storageUserId)
       .order('created_at', { ascending: false })
       .limit(MAX_MEMORIES);
 
@@ -55,7 +56,8 @@ export async function addMemory(fact, userId = 'default') {
     throw new Error('Memory fact cannot be empty');
   }
 
-  const existing = await listMemories(userId);
+  const storageUserId = await resolveStorageUserId(userId);
+  const existing = await listMemories(storageUserId);
   const duplicate = existing.find(
     (item) => item.fact.toLowerCase() === cleaned.toLowerCase()
   );
@@ -63,11 +65,11 @@ export async function addMemory(fact, userId = 'default') {
     return { item: duplicate, items: existing, duplicate: true };
   }
 
-  if (shouldUseSupabase(userId)) {
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
       .from('app_memories')
-      .insert({ user_id: userId, fact: cleaned })
+      .insert({ user_id: storageUserId, fact: cleaned })
       .select('id, fact, created_at')
       .single();
 
@@ -89,15 +91,16 @@ export async function addMemory(fact, userId = 'default') {
 }
 
 export async function deleteMemory(id, userId = 'default') {
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { error } = await supabase
       .from('app_memories')
       .delete()
       .eq('id', id)
-      .eq('user_id', userId);
+      .eq('user_id', storageUserId);
     if (error) throw new Error(error.message);
-    const items = await listMemories(userId);
+    const items = await listMemories(storageUserId);
     return { deleted: true, items };
   }
 
@@ -111,12 +114,13 @@ export async function deleteMemory(id, userId = 'default') {
 }
 
 export async function clearMemories(userId = 'default') {
-  if (shouldUseSupabase(userId)) {
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
     const { error } = await supabase
       .from('app_memories')
       .delete()
-      .eq('user_id', userId);
+      .eq('user_id', storageUserId);
     if (error) throw new Error(error.message);
     return [];
   }
