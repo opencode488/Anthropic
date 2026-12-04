@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import AnthropicLogo from '@/components/AnthropicLogo';
+import ThemeToggleButton from '@/components/ThemeToggleButton';
 
 export default function LoginGate({ redirectPath = null }) {
   const router = useRouter();
@@ -52,9 +53,12 @@ export default function LoginGate({ redirectPath = null }) {
   return (
     <div className="login-shell">
       <form className="login-card" onSubmit={handleSubmit}>
-        <div className="login-brand-head">
-          <AnthropicLogo size={24} />
-          <span className="sidebar-brand-name">Anthropic</span>
+        <div className="login-brand-head" style={{ justifyContent: 'space-between' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <AnthropicLogo size={24} />
+            <span className="sidebar-brand-name">Anthropic</span>
+          </div>
+          <ThemeToggleButton />
         </div>
 
         <p className="login-subtitle">

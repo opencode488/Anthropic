@@ -19,11 +19,15 @@ import {
   ChevronRight,
   Monitor,
   Shield,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import ModelSelector from '@/components/ModelSelector';
 import ChatBox from '@/components/ChatBox';
 import SettingsModal from '@/components/SettingsModal';
 import AnthropicLogo from '@/components/AnthropicLogo';
+import ThemeToggleButton from '@/components/ThemeToggleButton';
+import { useThemeMode } from '@/lib/theme';
 import { resolveInitialSelection, formatModelDisplayName } from '@/lib/modelSelection';
 
 const ACTIVE_CHAT_STORAGE_KEY = 'agent_ai_active_chat_id';
@@ -76,6 +80,7 @@ export default function ChatWorkspace({
   initialQuota = null,
   authInfo = null,
 }) {
+  const { theme, setTheme } = useThemeMode();
   const defaultSelection = resolveInitialSelection(initialModelsData);
   const availableModelsSet = new Set(
     (initialModelsData?.providers?.[defaultSelection.provider]?.models || []).map((m) => m.id)
@@ -618,6 +623,29 @@ export default function ChatWorkspace({
                 </div>
               )}
 
+              <div className="profile-theme-row">
+                <span className="profile-theme-label">
+                  {theme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
+                  <span>Tema</span>
+                </span>
+                <div className="profile-theme-pills">
+                  <button
+                    type="button"
+                    className={`profile-lang-btn ${theme === 'light' ? 'active' : ''}`}
+                    onClick={() => setTheme('light')}
+                  >
+                    Light
+                  </button>
+                  <button
+                    type="button"
+                    className={`profile-lang-btn ${theme === 'dark' ? 'active' : ''}`}
+                    onClick={() => setTheme('dark')}
+                  >
+                    Dark
+                  </button>
+                </div>
+              </div>
+
               <button
                 type="button"
                 className="plus-menu-item"
@@ -794,6 +822,8 @@ export default function ChatWorkspace({
                 <strong>Admin · ∞</strong>
               </div>
             )}
+
+            <ThemeToggleButton />
 
             <button
               type="button"

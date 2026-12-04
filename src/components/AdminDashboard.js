@@ -18,6 +18,7 @@ import {
   Search,
 } from 'lucide-react';
 import AnthropicLogo from '@/components/AnthropicLogo';
+import ThemeToggleButton from '@/components/ThemeToggleButton';
 
 function formatDate(iso) {
   if (!iso) return 'Tanpa batas';
@@ -221,6 +222,7 @@ export default function AdminDashboard({
         </div>
 
         <div className="admin-header-actions">
+          <ThemeToggleButton className="admin-nav-btn" />
           <Link
             href="/"
             className="admin-nav-btn"
