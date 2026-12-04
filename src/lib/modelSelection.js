@@ -115,6 +115,47 @@ export function formatModelDisplayName(modelId) {
 }
 
 /**
+ * Short human-friendly description for each model family shown in the model selector.
+ */
+export function getModelDescription(modelId) {
+  const id = String(modelId || '').toLowerCase();
+  if (id.includes('gemini-4-hydrogen')) {
+    return 'Multimodal super cepat & penalaran kuat';
+  }
+  if (id.includes('codex')) {
+    return 'Spesialis review kode & arsitektur software';
+  }
+  if (id.includes('gpt-6')) {
+    return 'Model generasi terbaru serba bisa & akurat';
+  }
+  if (id.includes('gpt-5.6-terra')) {
+    return 'Penalaran mendalam untuk analisis & coding';
+  }
+  if (id.includes('gpt-5.6-luna')) {
+    return 'Model cepat & seimbang untuk tugas harian';
+  }
+  if (id.includes('gpt-reserve')) {
+    return 'Model cadangan stabil untuk berbagai kebutuhan';
+  }
+  if (id.includes('deepseek')) {
+    return 'Penalaran tajam, jago coding & logika';
+  }
+  if (id.includes('glm')) {
+    return 'Respons cepat & ringan untuk chat harian';
+  }
+  if (id.includes('ernie')) {
+    return 'Model ringan untuk ringkasan & penulisan';
+  }
+  if (id.includes('nemotron-3.5-super-vl')) {
+    return 'Analisis gambar & teks berkapasitas besar';
+  }
+  if (id.includes('nemotron')) {
+    return 'Respon kilat & efisien untuk tugas umum';
+  }
+  return 'Asisten AI serba bisa';
+}
+
+/**
  * Derive initial { provider, model } selection from /api/models payload.
  */
 export function resolveInitialSelection(modelsData) {

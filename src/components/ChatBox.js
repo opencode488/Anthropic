@@ -661,8 +661,8 @@ export default function ChatBox({
           onPaste={handlePaste}
           placeholder={
             model
-              ? 'How can I help you today?'
-              : 'Type a message (loading models...)'
+              ? 'Tanyakan apa saja...'
+              : 'Memuat daftar model...'
           }
           disabled={isLoading}
         />
@@ -740,6 +740,20 @@ export default function ChatBox({
               )}
             </div>
 
+            <button
+              type="button"
+              className="composer-upload-pill"
+              onClick={() => {
+                setPlusMenuOpen(false);
+                setUploadModalOpen(true);
+              }}
+              disabled={isLoading}
+              title="Unggah gambar, PDF, atau file teks"
+            >
+              <Paperclip size={13} />
+              <span>Unggah File</span>
+            </button>
+
             <div className="mode-switch" role="group" aria-label="Chat mode">
               <button
                 type="button"
@@ -767,7 +781,7 @@ export default function ChatBox({
                 type="button"
                 className="composer-send-btn stop"
                 onClick={handleStop}
-                title="Stop generating"
+                title="Hentikan"
                 aria-label="Stop generating"
               >
                 <Square size={13} fill="currentColor" />
@@ -777,13 +791,16 @@ export default function ChatBox({
                 type="submit"
                 className="composer-send-btn"
                 disabled={!canSend}
-                aria-label="Send message"
+                aria-label="Kirim pesan"
               >
                 <ArrowUp size={17} />
               </button>
             )}
           </div>
         </div>
+      </div>
+      <div className="composer-disclaimer">
+        AI dapat membuat kesalahan. Harap periksa kembali informasi penting.
       </div>
     </form>
   );
@@ -809,7 +826,7 @@ export default function ChatBox({
       <div className="welcome-stage">
         <div className="welcome-header">
           <AnthropicLogo size={36} />
-          <h1 className="welcome-title">Hello, night owl</h1>
+          <h1 className="welcome-title">Halo, ada yang bisa dibantu?</h1>
         </div>
 
         {composer}
@@ -966,20 +983,20 @@ export default function ChatBox({
                         type="button"
                         className="msg-action-btn"
                         onClick={() => handleCopyMessage(index, msg.content)}
-                        title="Copy response"
+                        title="Salin jawaban"
                       >
                         {copiedIdx === index ? <Check size={12} /> : <Copy size={12} />}
-                        <span>{copiedIdx === index ? 'Copied' : 'Copy'}</span>
+                        <span>{copiedIdx === index ? 'Tersalin' : 'Salin'}</span>
                       </button>
                       <button
                         type="button"
                         className="msg-action-btn"
                         onClick={() => handleRegenerate(index)}
                         disabled={isLoading}
-                        title="Regenerate response"
+                        title="Buat ulang jawaban"
                       >
                         <RotateCcw size={12} />
-                        <span>Regenerate</span>
+                        <span>Ulangi</span>
                       </button>
                       <button
                         type="button"

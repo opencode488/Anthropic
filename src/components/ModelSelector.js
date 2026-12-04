@@ -2,7 +2,11 @@
 
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { ChevronDown, Check, Search, AlertTriangle } from 'lucide-react';
-import { formatModelDisplayName, groupModelsByEffort } from '@/lib/modelSelection';
+import {
+  formatModelDisplayName,
+  groupModelsByEffort,
+  getModelDescription,
+} from '@/lib/modelSelection';
 
 /**
  * Top-bar model selector controlled by parent selection state, with clean display names and search filter.
@@ -229,11 +233,16 @@ export default function ModelSelector({
                       className={`model-option-btn ${isGroupActive ? 'active' : ''}`}
                       onClick={() => handleGroupClick(group)}
                     >
-                      <span className="model-option-name">{group.baseName}</span>
+                      <div className="model-option-text">
+                        <span className="model-option-name">{group.baseName}</span>
+                        <span className="model-option-desc">
+                          {getModelDescription(group.baseId)}
+                        </span>
+                      </div>
                       <span className="model-option-meta">
                         {group.hasMultipleEfforts && (
                           <span className="model-effort-badge">
-                            {activeVariant ? activeVariant.tierLabel : `${group.variants.length} levels`}
+                            {activeVariant ? activeVariant.tierLabel : `${group.variants.length} level`}
                           </span>
                         )}
                         {isGroupActive && <Check size={14} style={{ flexShrink: 0 }} />}

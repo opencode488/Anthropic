@@ -3,7 +3,6 @@
 import React, { useState, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import {
-  SquarePen,
   Trash2,
   X,
   MessageSquare,
@@ -450,7 +449,7 @@ export default function ChatWorkspace({
             onClick={handleNewChat}
           >
             <Plus size={15} />
-            <span>New chat</span>
+            <span>Percakapan Baru</span>
           </button>
 
           <div className="sidebar-search-box">
@@ -459,19 +458,19 @@ export default function ChatWorkspace({
               type="text"
               value={chatSearch}
               onChange={(e) => setChatSearch(e.target.value)}
-              placeholder="Search chats..."
+              placeholder="Cari riwayat..."
             />
           </div>
         </div>
 
-        <div className="sidebar-section-label">Recents</div>
+        <div className="sidebar-section-label">RIWAYAT CHAT</div>
 
         <div className="sidebar-chat-list">
           {filteredChats.length === 0 ? (
             <div className="history-empty">
               {chats.length === 0
-                ? 'No saved conversations yet.'
-                : 'No matching chats found.'}
+                ? 'Belum ada riwayat chat.'
+                : 'Tidak ada chat yang cocok.'}
             </div>
           ) : (
             filteredChats.map((chat) => (
@@ -512,6 +511,36 @@ export default function ChatWorkspace({
                 </button>
               </div>
             ))
+          )}
+        </div>
+
+        <div className="sidebar-quota-widget">
+          {quota && !quota.unlimited ? (
+            <>
+              <div className="sidebar-quota-row">
+                <span className="sidebar-quota-label">Jatah Harian</span>
+                <span className="sidebar-quota-val">
+                  {quota.used} / {quota.limit} req
+                </span>
+              </div>
+              <div className="sidebar-quota-bar">
+                <div
+                  className="sidebar-quota-fill"
+                  style={{
+                    width: `${Math.min(100, Math.round((quota.used / Math.max(1, quota.limit)) * 100))}%`,
+                  }}
+                />
+              </div>
+              <div className="sidebar-quota-sub">
+                <span>Sisa {quota.remaining} prompt</span>
+                <span>Reset 00:00 WIB</span>
+              </div>
+            </>
+          ) : (
+            <div className="sidebar-quota-row">
+              <span className="sidebar-quota-label">Mode Admin</span>
+              <span className="sidebar-quota-val">Unlimited</span>
+            </div>
           )}
         </div>
 
@@ -708,30 +737,18 @@ export default function ChatWorkspace({
         <header className={`top-bar ${messages.length > 0 ? 'with-border' : ''}`}>
           <div className="top-bar-left">
             {!desktopSidebarOpen && (
-              <>
-                <button
-                  type="button"
-                  className="icon-ghost-btn sidebar-open-desktop"
-                  onClick={() => {
-                    setDesktopSidebarOpen(true);
-                    refreshChatsList();
-                  }}
-                  title="Open sidebar"
-                  aria-label="Open sidebar"
-                >
-                  <PanelLeft size={15} />
-                </button>
-                <button
-                  type="button"
-                  className="icon-ghost-btn sidebar-open-desktop"
-                  onClick={handleNewChat}
-                  disabled={messages.length === 0 && !activeChatId}
-                  title="New chat"
-                  aria-label="New chat"
-                >
-                  <SquarePen size={15} />
-                </button>
-              </>
+              <button
+                type="button"
+                className="icon-ghost-btn sidebar-open-desktop"
+                onClick={() => {
+                  setDesktopSidebarOpen(true);
+                  refreshChatsList();
+                }}
+                title="Buka sidebar"
+                aria-label="Open sidebar"
+              >
+                <PanelLeft size={15} />
+              </button>
             )}
 
             <button
@@ -741,31 +758,42 @@ export default function ChatWorkspace({
                 setMobileSidebarOpen(true);
                 refreshChatsList();
               }}
-              title="Open sidebar"
+              title="Buka sidebar"
               aria-label="Open sidebar"
             >
               <PanelLeft size={16} />
             </button>
 
-            <button
-              type="button"
-              className="icon-ghost-btn sidebar-open-mobile"
-              onClick={handleNewChat}
-              disabled={messages.length === 0 && !activeChatId}
-              title="New chat"
-              aria-label="New chat"
-            >
-              <SquarePen size={15} />
-            </button>
-          </div>
-
-          <div className="top-bar-right">
             <ModelSelector
               initialData={initialModelsData}
               selectedProvider={selectedProvider}
               selectedModel={selectedModel}
               onSelectionChange={handleSelectionChange}
             />
+          </div>
+
+          <div className="top-bar-right">
+            <button
+              type="button"
+              className="top-session-btn"
+              onClick={handleNewChat}
+              disabled={messages.length === 0 && !activeChatId}
+              title="Sesi Baru"
+            >
+              <Plus size={14} />
+              <span className="new-chat-label">Sesi Baru</span>
+            </button>
+
+            {quota && !quota.unlimited ? (
+              <div className="top-quota-badge" title="Sisa kuota prompt hari ini">
+                <span>Sisa:</span>
+                <strong>{quota.remaining} req</strong>
+              </div>
+            ) : (
+              <div className="top-quota-badge" title="Mode Admin Unlimited">
+                <strong>Admin · ∞</strong>
+              </div>
+            )}
 
             <button
               type="button"
@@ -774,11 +802,10 @@ export default function ChatWorkspace({
                 refreshMemories();
                 setSettingsOpen(true);
               }}
-              title="AI Settings & Memory"
+              title="Pengaturan AI & Memory"
               aria-label="AI Settings and Memory"
             >
               <SlidersHorizontal size={15} />
-              <span className="new-chat-label">Settings</span>
             </button>
           </div>
         </header>
