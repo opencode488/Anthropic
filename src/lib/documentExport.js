@@ -688,6 +688,13 @@ function parseCsvRows(text) {
 
 function toExcelCell(rawValue, isHeader = false) {
   const clean = stripInlineMarkdown(String(rawValue ?? '')).trim();
+  const baseBorder = {
+    borderColor: isHeader ? '#D1D5DB' : '#E5E7EB',
+    borderStyle: 'thin',
+    wrap: true,
+    alignVertical: isHeader ? 'center' : 'top',
+  };
+
   if (isHeader) {
     return {
       value: clean,
@@ -695,15 +702,62 @@ function toExcelCell(rawValue, isHeader = false) {
       fontWeight: 'bold',
       backgroundColor: '#F3F4F6',
       textColor: '#111827',
+      ...baseBorder,
     };
   }
+
+  // Excel formula support (e.g. =SUM(B2:B10), =AVERAGE(C2:C10))
+  if (/^=[A-Za-z_][A-Za-z0-9_.]*\(/.test(clean) || /^=[A-Z]+\d+/.test(clean)) {
+    return {
+      value: clean,
+      type: 'Formula',
+      ...baseBorder,
+    };
+  }
+
+  // Percentage values (e.g. 85% or 12.5%)
+  const pctMatch = clean.match(/^(-?\d+(?:\.\d+)?)\s*%$/);
+  if (pctMatch) {
+    const pctNum = Number(pctMatch[1]);
+    if (Number.isFinite(pctNum)) {
+      return {
+        value: pctNum / 100,
+        type: Number,
+        format: pctMatch[1].includes('.') ? '0.0%' : '0%',
+        ...baseBorder,
+      };
+    }
+  }
+
+  // Indonesian Rupiah currency formatting (e.g. Rp 1.500.000 or Rp1500000)
+  const rpMatch = clean.match(/^Rp\.?\s*(-?\d{1,3}(?:\.\d{3})*(?:,\d+)?|-?\d+(?:\.\d+)?)$/i);
+  if (rpMatch) {
+    const normalized = rpMatch[1].includes('.') && !rpMatch[1].includes(',') && /\.\d{3}/.test(rpMatch[1])
+      ? rpMatch[1].replace(/\./g, '')
+      : rpMatch[1].replace(/\./g, '').replace(',', '.');
+    const num = Number(normalized);
+    if (Number.isFinite(num) && clean.length <= 22) {
+      return {
+        value: num,
+        type: Number,
+        format: '#,##0',
+        ...baseBorder,
+      };
+    }
+  }
+
   if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(clean) && clean.length <= 15) {
     const num = Number(clean);
     if (Number.isFinite(num)) {
-      return { value: num, type: Number };
+      return {
+        value: num,
+        type: Number,
+        format: clean.includes('.') ? '#,##0.00' : '#,##0',
+        ...baseBorder,
+      };
     }
   }
-  return { value: clean, type: String };
+  return { value: clean, type: String, ...baseBorder };
 }
 
 function sanitizeSheetName(rawName, usedNames, fallbackIdx) {
@@ -839,4 +893,27 @@ export async function downloadDocument({ filename, format, title, content }) {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function formatChatTranscriptMarkdown(messages = [], title = 'Percakapan') {
+  const safeTitle = String(title || 'Percakapan').trim();
+  const lines = [`# ${safeTitle}`, ''];
+  (messages || []).forEach((msg) => {
+    const roleLabel = msg.role === 'user' ? 'Pengguna' : 'Asisten';
+    const body = String(msg.content || '')
+      .replace(/<think>[\s\S]*?<\/think>/g, '')
+      .replace(/<think>[\s\S]*$/g, '')
+      .trim();
+    if (!body && (!msg.attachments || msg.attachments.length === 0)) return;
+    lines.push(`## ${roleLabel}`);
+    if (msg.attachments?.length > 0) {
+      const names = msg.attachments.map((a) => a.name).filter(Boolean).join(', ');
+      if (names) lines.push(`*Lampiran: ${names}*`);
+    }
+    if (body) lines.push(body);
+    lines.push('');
+    lines.push('---');
+    lines.push('');
+  });
+  return lines.join('\n').trim();
 }

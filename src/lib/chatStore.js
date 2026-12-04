@@ -48,23 +48,38 @@ export async function listChats(userId = 'default') {
   const storageUserId = await resolveStorageUserId(userId);
   if (shouldUseSupabase(storageUserId)) {
     const supabase = getSupabaseAdmin();
-    const { data, error } = await supabase
+    let res = await supabase
       .from('app_chats')
-      .select('id, title, provider, model, created_at, updated_at, messages')
+      .select('id, title, provider, model, created_at, updated_at, messages, is_pinned')
       .eq('user_id', storageUserId)
       .order('updated_at', { ascending: false });
 
-    if (error) throw new Error(error.message);
+    if (res.error && /is_pinned/i.test(res.error.message || '')) {
+      res = await supabase
+        .from('app_chats')
+        .select('id, title, provider, model, created_at, updated_at, messages')
+        .eq('user_id', storageUserId)
+        .order('updated_at', { ascending: false });
+    }
 
-    return (data || []).map((row) => ({
-      id: row.id,
-      title: row.title || 'New chat',
-      provider: row.provider || '',
-      model: row.model || '',
-      createdAt: row.created_at || row.updated_at || '',
-      updatedAt: row.updated_at || row.created_at || '',
-      messageCount: Array.isArray(row.messages) ? row.messages.length : 0,
-    }));
+    if (res.error) throw new Error(res.error.message);
+
+    return (res.data || [])
+      .map((row) => ({
+        id: row.id,
+        title: row.title || 'New chat',
+        provider: row.provider || '',
+        model: row.model || '',
+        createdAt: row.created_at || row.updated_at || '',
+        updatedAt: row.updated_at || row.created_at || '',
+        messageCount: Array.isArray(row.messages) ? row.messages.length : 0,
+        isPinned: Boolean(row.is_pinned),
+      }))
+      .sort((a, b) => {
+        const pinDiff = Number(b.isPinned) - Number(a.isPinned);
+        if (pinDiff !== 0) return pinDiff;
+        return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+      });
   }
 
   const dir = getChatsDir(userId);
@@ -93,6 +108,7 @@ export async function listChats(userId = 'default') {
           createdAt: parsed.createdAt || parsed.updatedAt || '',
           updatedAt: parsed.updatedAt || parsed.createdAt || '',
           messageCount: Array.isArray(parsed.messages) ? parsed.messages.length : 0,
+          isPinned: Boolean(parsed.isPinned),
         };
       } catch {
         return null;
@@ -102,7 +118,11 @@ export async function listChats(userId = 'default') {
 
   return summaries
     .filter(Boolean)
-    .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+    .sort((a, b) => {
+      const pinDiff = Number(b.isPinned) - Number(a.isPinned);
+      if (pinDiff !== 0) return pinDiff;
+      return new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime();
+    });
 }
 
 export async function getChat(id, userId = 'default') {
@@ -251,6 +271,44 @@ export async function renameChat(id, rawTitle, userId = 'default') {
   await fs.writeFile(tempPath, JSON.stringify(nextRecord, null, 2), 'utf8');
   await fs.rename(tempPath, filePath);
   return { id, title: cleanTitle, updatedAt };
+}
+
+export async function pinChat(id, isPinned, userId = 'default') {
+  if (!id || !VALID_ID_RE.test(id)) {
+    return null;
+  }
+  const pinnedFlag = Boolean(isPinned);
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('app_chats')
+      .update({ is_pinned: pinnedFlag })
+      .eq('id', id)
+      .eq('user_id', storageUserId)
+      .select('id, is_pinned')
+      .maybeSingle();
+    if (error) {
+      if (/is_pinned/i.test(error.message || '')) {
+        throw new Error(
+          'Jalankan migrasi SQL supabase/migrations/004_workspace_enhancements.sql di Supabase terlebih dahulu.'
+        );
+      }
+      throw new Error(error.message);
+    }
+    if (!data) return null;
+    return { id: data.id, isPinned: Boolean(data.is_pinned) };
+  }
+
+  const existing = await getChat(id, userId);
+  if (!existing) return null;
+  const nextRecord = { ...existing, isPinned: pinnedFlag };
+  await ensureChatsDir(userId);
+  const filePath = getChatFilePath(id, userId);
+  const tempPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fs.writeFile(tempPath, JSON.stringify(nextRecord, null, 2), 'utf8');
+  await fs.rename(tempPath, filePath);
+  return { id, isPinned: pinnedFlag };
 }
 
 export async function deleteChat(id, userId = 'default') {

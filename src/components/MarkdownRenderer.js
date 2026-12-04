@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   Copy,
   Check,
@@ -14,9 +14,15 @@ import {
   ChevronDown,
   ChevronRight,
   Brain,
+  BarChart3,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/syntaxHighlight';
 import DocumentCard from '@/components/DocumentCard';
+import MermaidDiagram from '@/components/MermaidDiagram';
+import InteractiveChart, {
+  parseChartJsonSpec,
+  tableToChartSpec,
+} from '@/components/InteractiveChart';
 
 function resolveAttachedImages(code, attachedImages = []) {
   if (!Array.isArray(attachedImages) || attachedImages.length === 0) {
@@ -84,6 +90,98 @@ function ThinkingBlock({ text, isStreaming = false }) {
         {open ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
       </button>
       {open && trimmed && <div className="md-think-body">{trimmed}</div>}
+    </div>
+  );
+}
+
+function ScaledPreviewCanvas({
+  previewDoc,
+  viewportMode,
+  isFullscreen = false,
+}) {
+  const canvasRef = useRef(null);
+  const [size, setSize] = useState({ width: 0, height: 0 });
+
+  useEffect(() => {
+    const el = canvasRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return undefined;
+    const ro = new ResizeObserver((entries) => {
+      const rect = entries[0]?.contentRect;
+      if (rect) {
+        setSize({
+          width: Math.floor(rect.width),
+          height: Math.floor(rect.height),
+        });
+      }
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const pad = isFullscreen ? 12 : 8;
+  const availWidth = Math.max(0, size.width - pad * 2);
+  const targetHeight = isFullscreen
+    ? Math.max(260, size.height - pad * 2)
+    : availWidth > 0 && availWidth < 520
+      ? 360
+      : 440;
+
+  const shouldScaleDesktop =
+    viewportMode === 'desktop' && availWidth > 0 && availWidth < 880;
+  const virtualDesktopW = 1024;
+  const scale = shouldScaleDesktop ? availWidth / virtualDesktopW : 1;
+
+  return (
+    <div
+      ref={canvasRef}
+      className={isFullscreen ? 'md-preview-fullscreen-canvas' : 'md-preview-canvas'}
+    >
+      {viewportMode === 'mobile' ? (
+        <iframe
+          className={
+            isFullscreen
+              ? 'md-preview-fullscreen-frame mobile'
+              : 'md-preview-frame mobile'
+          }
+          style={!isFullscreen ? { height: `${targetHeight}px` } : undefined}
+          sandbox="allow-scripts"
+          srcDoc={previewDoc}
+          title={isFullscreen ? 'Fullscreen Mobile Web Preview' : 'Mobile Live Web Preview'}
+        />
+      ) : shouldScaleDesktop ? (
+        <div
+          className="md-preview-scaled-box"
+          style={{
+            width: `${availWidth}px`,
+            height: `${targetHeight}px`,
+          }}
+        >
+          <iframe
+            className={
+              isFullscreen ? 'md-preview-fullscreen-frame' : 'md-preview-frame'
+            }
+            style={{
+              width: `${virtualDesktopW}px`,
+              height: `${Math.max(320, Math.round(targetHeight / scale))}px`,
+              transform: `scale(${scale})`,
+              transformOrigin: 'top left',
+            }}
+            sandbox="allow-scripts"
+            srcDoc={previewDoc}
+            title={isFullscreen ? 'Fullscreen Desktop Web Preview' : 'Desktop Live Web Preview'}
+          />
+        </div>
+      ) : (
+        <iframe
+          className={
+            isFullscreen ? 'md-preview-fullscreen-frame' : 'md-preview-frame'
+          }
+          style={!isFullscreen ? { height: `${targetHeight}px` } : undefined}
+          sandbox="allow-scripts"
+          srcDoc={previewDoc}
+          title={isFullscreen ? 'Fullscreen Live Web Preview' : 'Live Web Preview'}
+        />
+      )}
     </div>
   );
 }
@@ -226,14 +324,11 @@ function CodeBlock({ language, code, isStreaming = false, attachedImages = [] })
               </button>
             </div>
           </div>
-          <div className="md-preview-canvas">
-            <iframe
-              className={`md-preview-frame ${viewportMode === 'mobile' ? 'mobile' : ''}`}
-              sandbox="allow-scripts"
-              srcDoc={previewDoc}
-              title="Live Web Preview"
-            />
-          </div>
+          <ScaledPreviewCanvas
+            previewDoc={previewDoc}
+            viewportMode={viewportMode}
+            isFullscreen={false}
+          />
         </div>
       ) : (
         <pre className="md-code-pre">
@@ -315,14 +410,11 @@ function CodeBlock({ language, code, isStreaming = false, attachedImages = [] })
                 </button>
               </div>
             </div>
-            <div className="md-preview-fullscreen-canvas">
-              <iframe
-                className={`md-preview-fullscreen-frame ${viewportMode === 'mobile' ? 'mobile' : ''}`}
-                sandbox="allow-scripts"
-                srcDoc={previewDoc}
-                title="Fullscreen Live Web Preview"
-              />
-            </div>
+            <ScaledPreviewCanvas
+              previewDoc={previewDoc}
+              viewportMode={viewportMode}
+              isFullscreen={true}
+            />
           </div>
         </div>
       )}
@@ -393,6 +485,51 @@ function parseTableRow(line) {
   return trimmed.split('|').map((cell) => cell.trim());
 }
 
+function MarkdownTableBlock({ headers, rows, keyPrefix }) {
+  const [showChart, setShowChart] = useState(false);
+  const chartSpec = useMemo(() => tableToChartSpec(headers, rows), [headers, rows]);
+
+  return (
+    <div className="md-table-section">
+      {chartSpec && (
+        <div className="md-table-toolbar">
+          <button
+            type="button"
+            className={`md-table-chart-btn ${showChart ? 'active' : ''}`}
+            onClick={() => setShowChart((prev) => !prev)}
+          >
+            <BarChart3 size={13} />
+            <span>{showChart ? 'Sembunyikan Grafik' : 'Lihat Grafik'}</span>
+          </button>
+        </div>
+      )}
+      {showChart && chartSpec && <InteractiveChart spec={chartSpec} compact />}
+      <div className="md-table-wrap">
+        <table className="md-table">
+          <thead>
+            <tr>
+              {headers.map((h, ci) => (
+                <th key={ci}>{renderInline(h, `${keyPrefix}-th-${ci}`)}</th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, ri) => (
+              <tr key={ri}>
+                {headers.map((_, ci) => (
+                  <td key={ci}>
+                    {renderInline(row[ci] || '', `${keyPrefix}-td-${ri}-${ci}`)}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function renderMarkdownBlocks(text, keyPrefix) {
   const lines = text.split('\n');
   const elements = [];
@@ -442,28 +579,12 @@ function renderMarkdownBlocks(text, keyPrefix) {
         i += 1;
       }
       elements.push(
-        <div key={`${keyPrefix}-tbl-${blockIdx++}`} className="md-table-wrap">
-          <table className="md-table">
-            <thead>
-              <tr>
-                {headers.map((h, ci) => (
-                  <th key={ci}>{renderInline(h, `${keyPrefix}-th-${blockIdx}-${ci}`)}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row, ri) => (
-                <tr key={ri}>
-                  {headers.map((_, ci) => (
-                    <td key={ci}>
-                      {renderInline(row[ci] || '', `${keyPrefix}-td-${blockIdx}-${ri}-${ci}`)}
-                    </td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <MarkdownTableBlock
+          key={`${keyPrefix}-tbl-${blockIdx++}`}
+          headers={headers}
+          rows={rows}
+          keyPrefix={`${keyPrefix}-t-${blockIdx}`}
+        />
       );
       continue;
     }
@@ -702,6 +823,21 @@ export default function MarkdownRenderer({
               renderPreview={(docBody) => renderMarkdownBlocks(docBody, `${seg.key}-prev`)}
             />
           );
+        }
+        if (langLower === 'mermaid') {
+          return (
+            <MermaidDiagram
+              key={seg.key}
+              code={seg.value}
+              isStreaming={seg.isStreaming}
+            />
+          );
+        }
+        if (langLower === 'chart' && !seg.isStreaming) {
+          const chartSpec = parseChartJsonSpec(seg.value);
+          if (chartSpec) {
+            return <InteractiveChart key={seg.key} spec={chartSpec} />;
+          }
         }
         return (
           <CodeBlock

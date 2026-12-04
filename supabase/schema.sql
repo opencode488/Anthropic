@@ -45,11 +45,24 @@ create table if not exists public.app_chats (
   provider text not null default '',
   model text not null default '',
   messages jsonb not null default '[]'::jsonb,
+  is_pinned boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
+alter table public.app_chats
+  add column if not exists is_pinned boolean not null default false;
+
 create index if not exists idx_app_chats_user_updated on public.app_chats (user_id, updated_at desc);
+
+-- 6. Global Workspace Configuration (Broadcast, Admin Contact)
+create table if not exists public.app_config (
+  key text primary key,
+  value jsonb not null default '{}'::jsonb,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.app_config enable row level security;
 
 -- 4. Long-Term Cross-Chat Memories
 create table if not exists public.app_memories (

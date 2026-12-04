@@ -18,15 +18,23 @@ const newsreader = Newsreader({
 });
 
 export const metadata = {
-  title: "AI Playground",
+  title: "Anthropic Workspace",
   description: "Minimalist AI Chat Workspace",
+  appleWebApp: {
+    capable: true,
+    title: "Anthropic Workspace",
+    statusBarStyle: "default",
+  },
 };
 
 export const viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#faf9f6",
+  themeColor: [
+    { media: "(prefers-color-scheme: light)", color: "#faf9f6" },
+    { media: "(prefers-color-scheme: dark)", color: "#191918" },
+  ],
 };
 
 const THEME_INIT_SCRIPT = `(function(){try{var t=localStorage.getItem('agent_ai_theme');document.documentElement.dataset.theme=t==='dark'?'dark':'light';}catch(e){document.documentElement.dataset.theme='light';}})();`;

@@ -6,6 +6,7 @@ import { listChats, getChat } from '@/lib/chatStore';
 import { getSettings } from '@/lib/settingsStore';
 import { listMemories } from '@/lib/memoryStore';
 import { getUserQuotaStatus } from '@/lib/quotaStore';
+import { getWorkspaceConfig } from '@/lib/configStore';
 import ChatWorkspace from '@/components/ChatWorkspace';
 import LoginGate from '@/components/LoginGate';
 
@@ -27,6 +28,7 @@ export default async function Home() {
     initialSettings,
     initialMemories,
     initialQuota,
+    initialConfig,
   ] = await Promise.all([
     Promise.race([
       getModelsData(false),
@@ -39,6 +41,7 @@ export default async function Home() {
     getSettings(auth.userId),
     listMemories(auth.userId),
     getUserQuotaStatus(auth.userId, auth.dailyLimit, auth.role),
+    getWorkspaceConfig(),
   ]);
 
   let initialActiveChat = requestedActiveChat;
@@ -54,6 +57,7 @@ export default async function Home() {
       initialSettings={initialSettings}
       initialMemories={initialMemories}
       initialQuota={initialQuota}
+      initialConfig={initialConfig}
       authInfo={auth}
     />
   );

@@ -18,6 +18,7 @@ import {
   Search,
   Smartphone,
   ShieldAlert,
+  Megaphone,
 } from 'lucide-react';
 import AnthropicLogo from '@/components/AnthropicLogo';
 import ThemeToggleButton from '@/components/ThemeToggleButton';
@@ -43,6 +44,7 @@ function getRemainingLabel(expiresAt) {
 
 export default function AdminDashboard({
   initialUsers = [],
+  initialConfig = null,
   supabaseConfigured = false,
   initialError = '',
 }) {
@@ -57,6 +59,26 @@ export default function AdminDashboard({
   const [notice, setNotice] = useState('');
   const [error, setError] = useState(initialError);
   const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [mountNowMs] = useState(() => Date.now());
+
+  const [broadcastActive, setBroadcastActive] = useState(
+    Boolean(initialConfig?.broadcastActive)
+  );
+  const [broadcastMessage, setBroadcastMessage] = useState(
+    initialConfig?.broadcastMessage || ''
+  );
+  const [broadcastType, setBroadcastType] = useState(
+    initialConfig?.broadcastType || 'info'
+  );
+  const [adminContactUrl, setAdminContactUrl] = useState(
+    initialConfig?.adminContactUrl || ''
+  );
+  const [adminContactLabel, setAdminContactLabel] = useState(
+    initialConfig?.adminContactLabel || 'Hubungi Admin'
+  );
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [configMsg, setConfigMsg] = useState('');
 
   const [revealedToken, setRevealedToken] = useState(null);
   const [copiedToken, setCopiedToken] = useState(false);
@@ -214,11 +236,59 @@ export default function AdminDashboard({
     router.refresh();
   };
 
+  const handleSaveConfig = async (e) => {
+    e.preventDefault();
+    setSavingConfig(true);
+    setConfigMsg('');
+    setError('');
+    try {
+      const res = await fetch('/api/admin/config', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          broadcastActive,
+          broadcastMessage,
+          broadcastType,
+          adminContactUrl,
+          adminContactLabel,
+        }),
+      });
+      const json = await res.json().catch(() => null);
+      if (!res.ok) {
+        setConfigMsg(json?.error || 'Gagal menyimpan pengaturan');
+      } else {
+        setAdminContactUrl(json.config?.adminContactUrl || '');
+        setConfigMsg('Pengaturan broadcast & kontak admin tersimpan.');
+      }
+    } catch {
+      setConfigMsg('Gagal terhubung ke server');
+    } finally {
+      setSavingConfig(false);
+    }
+  };
+
+  const isExpiringSoon = (user) => {
+    if (!user.is_active || user.is_expired || !user.expires_at) return false;
+    const ms = new Date(user.expires_at).getTime();
+    if (Number.isNaN(ms)) return false;
+    const days = Math.ceil((ms - mountNowMs) / (24 * 60 * 60 * 1000));
+    return days >= 0 && days <= 3;
+  };
+
   const activeCount = users.filter((u) => u.is_active && !u.is_expired).length;
-  const inactiveCount = users.length - activeCount;
-  const filteredUsers = users.filter((u) =>
-    (u.name || '').toLowerCase().includes(search.trim().toLowerCase())
-  );
+  const expiringSoonCount = users.filter(isExpiringSoon).length;
+  const totalPromptsToday = users.reduce((sum, u) => sum + (Number(u.prompts_used) || 0), 0);
+  const totalChats = users.reduce((sum, u) => sum + (Number(u.chat_count) || 0), 0);
+  const filteredUsers = users.filter((u) => {
+    if (!(u.name || '').toLowerCase().includes(search.trim().toLowerCase())) {
+      return false;
+    }
+    if (statusFilter === 'active') return u.is_active && !u.is_expired;
+    if (statusFilter === 'expiring') return isExpiringSoon(u);
+    if (statusFilter === 'expired') return Boolean(u.is_expired);
+    if (statusFilter === 'suspended') return !u.is_active;
+    return true;
+  });
 
   return (
     <div className="admin-shell">
@@ -270,10 +340,84 @@ export default function AdminDashboard({
             <span className="admin-stat-value success">{activeCount}</span>
           </div>
           <div className="admin-stat-card">
-            <span className="admin-stat-label">Suspended / Expired</span>
-            <span className="admin-stat-value muted">{inactiveCount}</span>
+            <span className="admin-stat-label">Hampir Habis (≤3h)</span>
+            <span className="admin-stat-value">{expiringSoonCount}</span>
+          </div>
+          <div className="admin-stat-card">
+            <span className="admin-stat-label">Prompt Hari Ini</span>
+            <span className="admin-stat-value">{totalPromptsToday}</span>
+          </div>
+          <div className="admin-stat-card">
+            <span className="admin-stat-label">Total Chat</span>
+            <span className="admin-stat-value muted">{totalChats}</span>
           </div>
         </div>
+
+        <section className="admin-card">
+          <div className="admin-card-title">
+            <Megaphone size={15} style={{ color: 'var(--accent-coral)' }} />
+            <span>Broadcast Pengumuman &amp; Kontak Perpanjangan</span>
+          </div>
+          <form className="admin-config-form" onSubmit={handleSaveConfig}>
+            <div className="admin-config-row">
+              <label className="admin-checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={broadcastActive}
+                  onChange={(e) => setBroadcastActive(e.target.checked)}
+                />
+                <span>Tampilkan Banner Pengumuman</span>
+              </label>
+
+              <select
+                className="setting-select"
+                value={broadcastType}
+                onChange={(e) => setBroadcastType(e.target.value)}
+                aria-label="Tipe pengumuman"
+              >
+                <option value="info">Info</option>
+                <option value="warning">Peringatan</option>
+              </select>
+            </div>
+
+            <input
+              type="text"
+              className="memory-input"
+              value={broadcastMessage}
+              onChange={(e) => setBroadcastMessage(e.target.value)}
+              placeholder="Contoh: Update model terbaru telah tersedia! Hubungi admin jika butuh upgrade kuota."
+              maxLength={400}
+            />
+
+            <div className="admin-config-row">
+              <input
+                type="text"
+                className="memory-input"
+                value={adminContactUrl}
+                onChange={(e) => setAdminContactUrl(e.target.value)}
+                placeholder="No. WhatsApp (mis. 081234567890) atau link https://..."
+                maxLength={300}
+              />
+              <input
+                type="text"
+                className="memory-input"
+                value={adminContactLabel}
+                onChange={(e) => setAdminContactLabel(e.target.value)}
+                placeholder="Label tombol (mis. Perpanjang via WA)"
+                maxLength={40}
+              />
+              <button
+                type="submit"
+                className="primary-box-btn"
+                disabled={savingConfig}
+              >
+                <span>{savingConfig ? 'Menyimpan...' : 'Simpan'}</span>
+              </button>
+            </div>
+
+            {configMsg && <div className="admin-notice-hint">{configMsg}</div>}
+          </form>
+        </section>
 
         <section className="admin-card">
           <div className="admin-card-title">
@@ -375,6 +519,24 @@ export default function AdminDashboard({
               <span>Daftar Penyewa ({filteredUsers.length})</span>
             </div>
             <div className="admin-list-controls">
+              <div className="admin-filter-pills" role="group" aria-label="Filter status penyewa">
+                {[
+                  { id: 'all', label: 'Semua' },
+                  { id: 'active', label: 'Active' },
+                  { id: 'expiring', label: '≤3 Hari' },
+                  { id: 'expired', label: 'Expired' },
+                  { id: 'suspended', label: 'Suspended' },
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    className={`admin-filter-pill ${statusFilter === f.id ? 'active' : ''}`}
+                    onClick={() => setStatusFilter(f.id)}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
               <div className="sidebar-search-box" style={{ minWidth: '180px' }}>
                 <Search size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 <input

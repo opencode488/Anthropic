@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useCallback, useRef, useEffect } from 'react';
+import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react';
 import Link from 'next/link';
 import {
   Trash2,
@@ -24,6 +24,10 @@ import {
   AlertTriangle,
   Pencil,
   Check,
+  Pin,
+  Download,
+  Megaphone,
+  ExternalLink,
 } from 'lucide-react';
 import ModelSelector from '@/components/ModelSelector';
 import ChatBox from '@/components/ChatBox';
@@ -32,6 +36,7 @@ import AnthropicLogo from '@/components/AnthropicLogo';
 import ThemeToggleButton from '@/components/ThemeToggleButton';
 import { useThemeMode } from '@/lib/theme';
 import { resolveInitialSelection, formatModelDisplayName } from '@/lib/modelSelection';
+import { downloadDocument, formatChatTranscriptMarkdown } from '@/lib/documentExport';
 
 const ACTIVE_CHAT_STORAGE_KEY = 'agent_ai_active_chat_id';
 const BACKUP_STORAGE_KEY = 'agent_ai_chat_backup';
@@ -81,6 +86,7 @@ export default function ChatWorkspace({
   initialSettings = null,
   initialMemories = [],
   initialQuota = null,
+  initialConfig = null,
   authInfo = null,
 }) {
   const { theme, setTheme } = useThemeMode();
@@ -123,9 +129,24 @@ export default function ChatWorkspace({
   const [memories, setMemories] = useState(initialMemories);
   const [quota, setQuota] = useState(initialQuota);
   const [expiryBannerDismissed, setExpiryBannerDismissed] = useState(false);
+  const [broadcastDismissed, setBroadcastDismissed] = useState(false);
   const [mountNowMs] = useState(() => Date.now());
   const [editingChatId, setEditingChatId] = useState(null);
   const [editingTitle, setEditingTitle] = useState('');
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [exportingChatFmt, setExportingChatFmt] = useState('');
+  const exportMenuRef = useRef(null);
+
+  const availableModels = useMemo(() => {
+    const list = [];
+    const providersMap = initialModelsData?.providers || {};
+    Object.entries(providersMap).forEach(([prov, entry]) => {
+      (entry?.models || []).forEach((m) => {
+        if (m?.id) list.push({ provider: prov, model: m.id });
+      });
+    });
+    return list;
+  }, [initialModelsData]);
 
   const activeChatIdRef = useRef(initialActiveChat?.id || null);
   const saveChainRef = useRef(Promise.resolve());
@@ -141,6 +162,9 @@ export default function ChatWorkspace({
       if (profileMenuRef.current && !profileMenuRef.current.contains(e.target)) {
         setProfileMenuOpen(false);
         setLanguageMenuOpen(false);
+      }
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target)) {
+        setExportMenuOpen(false);
       }
     }
     document.addEventListener('pointerdown', handleOutsideProfile);
@@ -361,6 +385,61 @@ export default function ChatWorkspace({
       }
     },
     [chats, editingTitle]
+  );
+
+  const handleTogglePin = useCallback(
+    async (e, chat) => {
+      e.stopPropagation();
+      const nextPinned = !chat.isPinned;
+      const prevChats = chats;
+      const sortChats = (list) =>
+        [...list].sort((a, b) => {
+          const pinDiff = Number(Boolean(b.isPinned)) - Number(Boolean(a.isPinned));
+          if (pinDiff !== 0) return pinDiff;
+          return new Date(b.updatedAt || 0).getTime() - new Date(a.updatedAt || 0).getTime();
+        });
+
+      setChats((prev) =>
+        sortChats(prev.map((c) => (c.id === chat.id ? { ...c, isPinned: nextPinned } : c)))
+      );
+
+      try {
+        const res = await fetch(`/api/chats/${encodeURIComponent(chat.id)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ isPinned: nextPinned }),
+        });
+        if (!res.ok) {
+          throw new Error('Pin failed');
+        }
+      } catch (err) {
+        console.error('Failed to pin chat:', err);
+        setChats(prevChats);
+      }
+    },
+    [chats]
+  );
+
+  const handleExportWholeChat = useCallback(
+    async (format) => {
+      if (!messages.length || exportingChatFmt) return;
+      setExportingChatFmt(format);
+      try {
+        const activeMeta = chats.find((c) => c.id === activeChatId);
+        const title = activeMeta?.title || 'Percakapan Anthropic Workspace';
+        const transcript = formatChatTranscriptMarkdown(messages, title);
+        await downloadDocument({
+          filename: `${title}.${format}`,
+          format,
+          title,
+          content: transcript,
+        });
+        setExportMenuOpen(false);
+      } finally {
+        setExportingChatFmt('');
+      }
+    },
+    [messages, exportingChatFmt, chats, activeChatId]
   );
 
   const handleSaveSettings = useCallback(async (nextSettings) => {
@@ -592,15 +671,26 @@ export default function ChatWorkspace({
                         <Check size={13} />
                       </button>
                     ) : (
-                      <button
-                        type="button"
-                        className="history-rename-btn"
-                        onClick={(e) => handleStartRename(e, chat)}
-                        title="Ganti judul chat"
-                        aria-label={`Rename ${chat.title}`}
-                      >
-                        <Pencil size={12} />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className={`history-pin-btn ${chat.isPinned ? 'pinned' : ''}`}
+                          onClick={(e) => handleTogglePin(e, chat)}
+                          title={chat.isPinned ? 'Lepas sematan' : 'Sematkan chat di atas'}
+                          aria-label={chat.isPinned ? `Unpin ${chat.title}` : `Pin ${chat.title}`}
+                        >
+                          <Pin size={12} />
+                        </button>
+                        <button
+                          type="button"
+                          className="history-rename-btn"
+                          onClick={(e) => handleStartRename(e, chat)}
+                          title="Ganti judul chat"
+                          aria-label={`Rename ${chat.title}`}
+                        >
+                          <Pencil size={12} />
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -779,6 +869,21 @@ export default function ChatWorkspace({
                 <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
               </button>
 
+              {initialConfig?.adminContactUrl && (
+                <a
+                  href={initialConfig.adminContactUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="plus-menu-item"
+                  onClick={() => setProfileMenuOpen(false)}
+                >
+                  <span className="plus-menu-left">
+                    <ExternalLink size={15} />
+                    <span>{initialConfig.adminContactLabel || 'Hubungi Admin'}</span>
+                  </span>
+                </a>
+              )}
+
               {authInfo?.role === 'admin' && (
                 <>
                   <div className="plus-menu-divider" />
@@ -900,6 +1005,42 @@ export default function ChatWorkspace({
           </div>
 
           <div className="top-bar-right">
+            {messages.length > 0 && (
+              <div className="top-export-wrap" ref={exportMenuRef}>
+                <button
+                  type="button"
+                  className="icon-ghost-btn"
+                  onClick={() => setExportMenuOpen((prev) => !prev)}
+                  title="Export seluruh percakapan"
+                  aria-label="Export chat"
+                >
+                  <Download size={15} />
+                </button>
+                {exportMenuOpen && (
+                  <div className="plus-menu-popover top-export-popover" role="menu">
+                    <div className="template-popover-header">Export Percakapan</div>
+                    {[
+                      { id: 'pdf', label: 'Export PDF (.pdf)' },
+                      { id: 'docx', label: 'Export Word (.docx)' },
+                      { id: 'md', label: 'Export Markdown (.md)' },
+                    ].map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className="plus-menu-item"
+                        disabled={Boolean(exportingChatFmt)}
+                        onClick={() => handleExportWholeChat(opt.id)}
+                      >
+                        <span>
+                          {exportingChatFmt === opt.id ? 'Memproses...' : opt.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               className="top-session-btn"
@@ -939,6 +1080,28 @@ export default function ChatWorkspace({
           </div>
         </header>
 
+        {initialConfig?.broadcastActive &&
+          initialConfig?.broadcastMessage &&
+          !broadcastDismissed && (
+            <div
+              className={`broadcast-banner ${initialConfig.broadcastType === 'warning' ? 'warning' : 'info'}`}
+              role="status"
+            >
+              <div className="expiry-warning-text">
+                <Megaphone size={14} style={{ flexShrink: 0 }} />
+                <span>{initialConfig.broadcastMessage}</span>
+              </div>
+              <button
+                type="button"
+                className="icon-ghost-btn"
+                onClick={() => setBroadcastDismissed(true)}
+                aria-label="Tutup pengumuman"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          )}
+
         {(() => {
           if (
             expiryBannerDismissed ||
@@ -965,7 +1128,19 @@ export default function ChatWorkspace({
                   <strong>
                     {remainingDays === 0 ? 'hari ini' : `dalam ${remainingDays} hari`}
                   </strong>{' '}
-                  ({expLabel}). Hubungi admin untuk perpanjangan.
+                  ({expLabel}).{' '}
+                  {initialConfig?.adminContactUrl ? (
+                    <a
+                      href={initialConfig.adminContactUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="expiry-contact-link"
+                    >
+                      {initialConfig.adminContactLabel || 'Perpanjang Sekarang'} →
+                    </a>
+                  ) : (
+                    'Hubungi admin untuk perpanjangan.'
+                  )}
                 </span>
               </div>
               <button
@@ -999,12 +1174,14 @@ export default function ChatWorkspace({
           <ChatBox
             provider={selectedProvider}
             model={selectedModel}
+            availableModels={availableModels}
             messages={messages}
             onMessagesChange={setMessages}
             onPersistMessages={handlePersistMessages}
             onNewChat={handleNewChat}
             onMemoryUpdated={refreshMemories}
             onQuotaUpdated={setQuota}
+            onSwitchModel={handleSelectionChange}
             settings={settings}
             onUpdateSettings={handleSaveSettings}
             onOpenSettings={() => {

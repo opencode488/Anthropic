@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthContext } from '../../../../lib/auth.js';
-import { getChat, saveChat, renameChat, deleteChat } from '../../../../lib/chatStore.js';
+import { getChat, saveChat, renameChat, pinChat, deleteChat } from '../../../../lib/chatStore.js';
 
 export async function GET(_request, context) {
   const auth = await getAuthContext();
@@ -48,15 +48,32 @@ export async function PATCH(request, context) {
   try {
     const { id } = await context.params;
     const body = await request.json();
-    const chat = await renameChat(id, body?.title, auth.userId);
-    if (!chat) {
-      return NextResponse.json({ error: 'Chat not found' }, { status: 404 });
+    let updated = null;
+
+    if (typeof body?.title === 'string') {
+      updated = await renameChat(id, body.title, auth.userId);
+      if (!updated) {
+        return NextResponse.json({ error: 'Chat not found' }, { status: 404 });
+      }
     }
-    return NextResponse.json({ chat });
+
+    if (typeof body?.isPinned === 'boolean') {
+      const pinRes = await pinChat(id, body.isPinned, auth.userId);
+      if (!pinRes) {
+        return NextResponse.json({ error: 'Chat not found' }, { status: 404 });
+      }
+      updated = { ...(updated || {}), ...pinRes };
+    }
+
+    if (!updated) {
+      return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
+    }
+
+    return NextResponse.json({ chat: updated });
   } catch (error) {
-    console.error('Failed to rename chat:', error);
+    console.error('Failed to update chat:', error);
     return NextResponse.json(
-      { error: error.message || 'Failed to rename chat' },
+      { error: error.message || 'Failed to update chat' },
       { status: 400 }
     );
   }
