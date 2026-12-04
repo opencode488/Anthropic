@@ -3336,3 +3336,176 @@ body {
     justify-content: center;
   }
 }
+
+/* Expiry Warning Banner */
+.expiry-warning-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 16px;
+  background: rgba(217, 119, 87, 0.12);
+  border-bottom: 1px solid rgba(217, 119, 87, 0.28);
+  color: var(--text-primary);
+  font-size: 0.81rem;
+  line-height: 1.4;
+}
+
+.expiry-warning-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.expiry-warning-text svg {
+  color: var(--accent-coral);
+}
+
+/* Admin Notices & Session Control */
+.admin-notice-hint {
+  font-size: 0.82rem;
+  color: var(--accent-coral);
+  font-weight: 500;
+}
+
+.admin-row-btn.active {
+  border-color: rgba(217, 119, 87, 0.45);
+  background: rgba(217, 119, 87, 0.1);
+  color: var(--text-primary);
+}
+
+/* Sidebar Inline Rename */
+.history-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.history-rename-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 6px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.history-rename-btn:hover {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+}
+
+.history-rename-input {
+  width: 100%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1px solid var(--accent-coral);
+  background: var(--bg-composer);
+  color: var(--text-primary);
+  font-size: 0.82rem;
+  font-weight: 500;
+  outline: none;
+}
+
+/* Fullscreen Live Preview Modal */
+.md-preview-fullscreen-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.md-preview-fullscreen-modal {
+  width: min(1280px, 100%);
+  height: min(92vh, 92dvh);
+  background: #1b1b19;
+  border: 1px solid #35342f;
+  border-radius: 12px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+
+.md-preview-fullscreen-canvas {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+  background: #111110;
+  padding: 12px;
+}
+
+.md-preview-fullscreen-frame {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #333330;
+  border-radius: 8px;
+  background: #ffffff;
+}
+
+.md-preview-fullscreen-frame.mobile {
+  width: 390px;
+  max-width: 100%;
+}
+
+/* Voice Input Microphone Button */
+.composer-mic-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--border-subtle);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.composer-mic-btn:hover:not(:disabled) {
+  background: var(--bg-pill);
+  color: var(--text-primary);
+}
+
+.composer-mic-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.composer-mic-btn.listening {
+  background: rgba(217, 119, 87, 0.18);
+  border-color: var(--accent-coral);
+  color: var(--accent-coral);
+}
+
+@media (max-width: 640px) {
+  .md-preview-fullscreen-backdrop {
+    padding: 0;
+  }
+
+  .md-preview-fullscreen-modal {
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+  }
+
+  .md-preview-fullscreen-canvas {
+    padding: 6px;
+  }
+}

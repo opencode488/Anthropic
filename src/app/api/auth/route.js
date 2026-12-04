@@ -81,6 +81,7 @@ export async function POST(request) {
       userId: result.user.id,
       role: 'user',
       userName: result.user.name,
+      sessionVersion: result.user.session_version ?? null,
     });
     const response = NextResponse.json({
       authenticated: true,

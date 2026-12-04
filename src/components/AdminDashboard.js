@@ -16,6 +16,8 @@ import {
   LogOut,
   Database,
   Search,
+  Smartphone,
+  ShieldAlert,
 } from 'lucide-react';
 import AnthropicLogo from '@/components/AnthropicLogo';
 import ThemeToggleButton from '@/components/ThemeToggleButton';
@@ -52,6 +54,7 @@ export default function AdminDashboard({
   const [customDate, setCustomDate] = useState('');
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState(null);
+  const [notice, setNotice] = useState('');
   const [error, setError] = useState(initialError);
   const [search, setSearch] = useState('');
 
@@ -119,10 +122,12 @@ export default function AdminDashboard({
     const prevUsers = users;
     const isOptimisticPatch =
       typeof patch.is_active === 'boolean' ||
+      typeof patch.single_session === 'boolean' ||
       patch.daily_limit !== undefined ||
       patch.resetDailyUsage === true;
 
     setError('');
+    setNotice('');
     if (isOptimisticPatch) {
       setUsers((prev) =>
         prev.map((u) =>
@@ -130,6 +135,9 @@ export default function AdminDashboard({
             ? {
                 ...u,
                 ...(typeof patch.is_active === 'boolean' ? { is_active: patch.is_active } : {}),
+                ...(typeof patch.single_session === 'boolean'
+                  ? { single_session: patch.single_session }
+                  : {}),
                 ...(patch.daily_limit !== undefined ? { daily_limit: patch.daily_limit } : {}),
                 ...(patch.resetDailyUsage === true ? { prompts_used: 0 } : {}),
               }
@@ -158,6 +166,8 @@ export default function AdminDashboard({
       if (json.plainToken) {
         setRevealedToken({ name: labelForToken || json.user.name, token: json.plainToken });
         setCopiedToken(false);
+      } else if (patch.forceLogout) {
+        setNotice(`Semua sesi aktif untuk "${json.user.name}" telah dikeluarkan paksa.`);
       }
     } catch {
       if (isOptimisticPatch) setUsers(prevUsers);
@@ -333,6 +343,11 @@ export default function AdminDashboard({
               {error}
             </div>
           )}
+          {notice && (
+            <div className="admin-notice-hint" style={{ paddingTop: '10px', paddingBottom: 0 }}>
+              {notice}
+            </div>
+          )}
 
           {revealedToken && (
             <div className="admin-token-reveal">
@@ -467,6 +482,36 @@ export default function AdminDashboard({
                       >
                         {user.is_active ? <Ban size={13} /> : <CheckCircle2 size={13} />}
                         <span>{user.is_active ? 'Suspend' : 'Activate'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className={`admin-row-btn ${user.single_session !== false ? 'active' : ''}`}
+                        disabled={isBusy}
+                        onClick={() =>
+                          handlePatchUser(user.id, {
+                            single_session: !(user.single_session !== false),
+                          })
+                        }
+                        title={
+                          user.single_session !== false
+                            ? 'Anti-sharing aktif: hanya 1 perangkat aktif bersamaan (klik untuk multi device)'
+                            : 'Multi device aktif (klik untuk kunci ke 1 device)'
+                        }
+                      >
+                        <Smartphone size={13} />
+                        <span>{user.single_session !== false ? '1 Device' : 'Multi Device'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="admin-row-btn"
+                        disabled={isBusy}
+                        onClick={() => handlePatchUser(user.id, { forceLogout: true })}
+                        title="Keluarkan paksa semua perangkat yang sedang login"
+                      >
+                        <ShieldAlert size={13} />
+                        <span>Logout Paksa</span>
                       </button>
 
                       <button

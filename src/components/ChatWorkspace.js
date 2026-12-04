@@ -21,6 +21,9 @@ import {
   Shield,
   Sun,
   Moon,
+  AlertTriangle,
+  Pencil,
+  Check,
 } from 'lucide-react';
 import ModelSelector from '@/components/ModelSelector';
 import ChatBox from '@/components/ChatBox';
@@ -119,6 +122,10 @@ export default function ChatWorkspace({
   );
   const [memories, setMemories] = useState(initialMemories);
   const [quota, setQuota] = useState(initialQuota);
+  const [expiryBannerDismissed, setExpiryBannerDismissed] = useState(false);
+  const [mountNowMs] = useState(() => Date.now());
+  const [editingChatId, setEditingChatId] = useState(null);
+  const [editingTitle, setEditingTitle] = useState('');
 
   const activeChatIdRef = useRef(initialActiveChat?.id || null);
   const saveChainRef = useRef(Promise.resolve());
@@ -319,6 +326,43 @@ export default function ChatWorkspace({
     }
   }, [chats, messages]);
 
+  const handleStartRename = useCallback((e, chat) => {
+    e.stopPropagation();
+    setEditingChatId(chat.id);
+    setEditingTitle(chat.title || '');
+  }, []);
+
+  const handleSaveRename = useCallback(
+    async (chatId) => {
+      const cleaned = editingTitle.trim().slice(0, 80);
+      const current = chats.find((c) => c.id === chatId);
+      setEditingChatId(null);
+      if (!cleaned || !current || cleaned === current.title) {
+        return;
+      }
+
+      const prevChats = chats;
+      setChats((prev) =>
+        prev.map((c) => (c.id === chatId ? { ...c, title: cleaned } : c))
+      );
+
+      try {
+        const res = await fetch(`/api/chats/${encodeURIComponent(chatId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ title: cleaned }),
+        });
+        if (!res.ok) {
+          throw new Error('Rename failed');
+        }
+      } catch (err) {
+        console.error('Failed to rename chat:', err);
+        setChats(prevChats);
+      }
+    },
+    [chats, editingTitle]
+  );
+
   const handleSaveSettings = useCallback(async (nextSettings) => {
     const prevSettings = settings;
     setSettings((prev) => ({ ...prev, ...nextSettings }));
@@ -478,44 +522,99 @@ export default function ChatWorkspace({
                 : 'Tidak ada chat yang cocok.'}
             </div>
           ) : (
-            filteredChats.map((chat) => (
-              <div
-                key={chat.id}
-                role="button"
-                tabIndex={0}
-                className={`history-item ${activeChatId === chat.id ? 'active' : ''}`}
-                onClick={() => handleSelectChat(chat.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    handleSelectChat(chat.id);
-                  }
-                }}
-              >
-                <MessageSquare
-                  size={13}
-                  style={{ color: 'var(--text-secondary)', flexShrink: 0, marginTop: '3px' }}
-                />
-                <div className="history-item-body">
-                  <div className="history-item-title">
-                    {loadingChatId === chat.id ? 'Loading...' : chat.title}
+            filteredChats.map((chat) => {
+              const isRenaming = editingChatId === chat.id;
+              return (
+                <div
+                  key={chat.id}
+                  role="button"
+                  tabIndex={0}
+                  className={`history-item ${activeChatId === chat.id ? 'active' : ''}`}
+                  onClick={() => {
+                    if (!isRenaming) handleSelectChat(chat.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isRenaming && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      handleSelectChat(chat.id);
+                    }
+                  }}
+                >
+                  <MessageSquare
+                    size={13}
+                    style={{ color: 'var(--text-secondary)', flexShrink: 0, marginTop: '3px' }}
+                  />
+                  <div className="history-item-body">
+                    {isRenaming ? (
+                      <input
+                        type="text"
+                        className="history-rename-input"
+                        value={editingTitle}
+                        onClick={(e) => e.stopPropagation()}
+                        onChange={(e) => setEditingTitle(e.target.value)}
+                        onKeyDown={(e) => {
+                          e.stopPropagation();
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            handleSaveRename(chat.id);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            setEditingChatId(null);
+                          }
+                        }}
+                        onBlur={() => handleSaveRename(chat.id)}
+                        autoFocus
+                        maxLength={80}
+                        aria-label="Rename chat title"
+                      />
+                    ) : (
+                      <div className="history-item-title">
+                        {loadingChatId === chat.id ? 'Loading...' : chat.title}
+                      </div>
+                    )}
+                    <div className="history-item-meta">
+                      <span>{formatModelDisplayName(chat.model) || 'Model'}</span>
+                      <span>{formatChatTime(chat.updatedAt)}</span>
+                    </div>
                   </div>
-                  <div className="history-item-meta">
-                    <span>{formatModelDisplayName(chat.model) || 'Model'}</span>
-                    <span>{formatChatTime(chat.updatedAt)}</span>
+                  <div className="history-item-actions" onClick={(e) => e.stopPropagation()}>
+                    {isRenaming ? (
+                      <button
+                        type="button"
+                        className="history-rename-btn"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          handleSaveRename(chat.id);
+                        }}
+                        title="Simpan judul"
+                        aria-label="Simpan judul"
+                      >
+                        <Check size={13} />
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="history-rename-btn"
+                        onClick={(e) => handleStartRename(e, chat)}
+                        title="Ganti judul chat"
+                        aria-label={`Rename ${chat.title}`}
+                      >
+                        <Pencil size={12} />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="history-delete-btn"
+                      onClick={(e) => handleDeleteChat(e, chat.id)}
+                      title="Delete chat"
+                      aria-label={`Delete ${chat.title}`}
+                    >
+                      <Trash2 size={13} />
+                    </button>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  className="history-delete-btn"
-                  onClick={(e) => handleDeleteChat(e, chat.id)}
-                  title="Delete chat"
-                  aria-label={`Delete ${chat.title}`}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
 
@@ -839,6 +938,47 @@ export default function ChatWorkspace({
             </button>
           </div>
         </header>
+
+        {(() => {
+          if (
+            expiryBannerDismissed ||
+            authInfo?.role !== 'user' ||
+            !authInfo?.expiresAt
+          ) {
+            return null;
+          }
+          const expMs = new Date(authInfo.expiresAt).getTime();
+          if (Number.isNaN(expMs)) return null;
+          const remainingDays = Math.ceil((expMs - mountNowMs) / (24 * 60 * 60 * 1000));
+          if (remainingDays < 0 || remainingDays > 3) return null;
+          const expLabel = new Date(expMs).toLocaleDateString('id-ID', {
+            day: '2-digit',
+            month: 'short',
+            year: 'numeric',
+          });
+          return (
+            <div className="expiry-warning-banner" role="status">
+              <div className="expiry-warning-text">
+                <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                <span>
+                  Masa sewa akun Anda berakhir{' '}
+                  <strong>
+                    {remainingDays === 0 ? 'hari ini' : `dalam ${remainingDays} hari`}
+                  </strong>{' '}
+                  ({expLabel}). Hubungi admin untuk perpanjangan.
+                </span>
+              </div>
+              <button
+                type="button"
+                className="icon-ghost-btn"
+                onClick={() => setExpiryBannerDismissed(true)}
+                aria-label="Tutup peringatan masa sewa"
+              >
+                <X size={13} />
+              </button>
+            </div>
+          );
+        })()}
 
         <SettingsModal
           key={`${settingsOpen ? 'open' : 'closed'}-${settingsTab}`}

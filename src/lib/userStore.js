@@ -92,7 +92,7 @@ export async function authenticateUserCredentials(rawUsername, rawPassword) {
 
   const { data: user, error } = await supabase
     .from('app_users')
-    .select('id, name, token_preview, is_active, expires_at, created_at, last_login_at')
+    .select('*')
     .eq('token_hash', tokenHash)
     .maybeSingle();
 
@@ -109,12 +109,29 @@ export async function authenticateUserCredentials(rawUsername, rawPassword) {
     return { ok: false, reason: 'This account has expired' };
   }
 
-  await supabase
-    .from('app_users')
-    .update({ last_login_at: new Date().toISOString() })
-    .eq('id', user.id);
+  const nowIso = new Date().toISOString();
+  const hasSessionVersion = Number.isInteger(user.session_version);
+  const enforceSingleSession = user.single_session !== false;
+  const nextSessionVersion = hasSessionVersion
+    ? enforceSingleSession
+      ? user.session_version + 1
+      : user.session_version
+    : null;
 
-  return { ok: true, user };
+  const loginUpdate = { last_login_at: nowIso };
+  if (nextSessionVersion !== null && enforceSingleSession) {
+    loginUpdate.session_version = nextSessionVersion;
+  }
+
+  await supabase.from('app_users').update(loginUpdate).eq('id', user.id);
+
+  return {
+    ok: true,
+    user: {
+      ...sanitizePublicUser(user),
+      session_version: nextSessionVersion,
+    },
+  };
 }
 
 function sanitizePublicUser(row) {
@@ -123,6 +140,8 @@ function sanitizePublicUser(row) {
   return {
     ...safe,
     daily_limit: Number(safe.daily_limit) || 50,
+    single_session: safe.single_session !== false,
+    session_version: Number.isInteger(safe.session_version) ? safe.session_version : null,
   };
 }
 
@@ -259,9 +278,22 @@ export async function createUser({
 
   let res = await supabase
     .from('app_users')
-    .insert({ ...basePayload, daily_limit: safeLimit })
+    .insert({
+      ...basePayload,
+      daily_limit: safeLimit,
+      single_session: true,
+      session_version: 1,
+    })
     .select('*')
     .single();
+
+  if (res.error && /daily_limit|single_session|session_version/i.test(res.error.message || '')) {
+    res = await supabase
+      .from('app_users')
+      .insert({ ...basePayload, daily_limit: safeLimit })
+      .select('*')
+      .single();
+  }
 
   if (res.error && res.error.message?.includes('daily_limit')) {
     res = await supabase.from('app_users').insert(basePayload).select('*').single();
@@ -329,6 +361,26 @@ export async function updateUser(id, patch = {}) {
 
   const supabase = getSupabaseAdmin();
 
+  if (typeof patch.single_session === 'boolean') {
+    updateFields.single_session = patch.single_session;
+  }
+
+  if (patch.forceLogout === true || patch.regenerateToken) {
+    const { data: existingSession } = await supabase
+      .from('app_users')
+      .select('*')
+      .eq('id', id)
+      .maybeSingle();
+
+    if (Number.isInteger(existingSession?.session_version)) {
+      updateFields.session_version = existingSession.session_version + 1;
+    } else if (patch.forceLogout === true) {
+      throw new Error(
+        'Jalankan migrasi SQL supabase/migrations/003_session_control.sql di Supabase terlebih dahulu.'
+      );
+    }
+  }
+
   if (patch.resetDailyUsage === true) {
     const today = getTodayWibDate();
     const { error: resetError } = await supabase.from('app_daily_usage').upsert(
@@ -354,6 +406,11 @@ export async function updateUser(id, patch = {}) {
       .select('*')
       .single();
     if (error) {
+      if (/single_session|session_version/i.test(error.message || '')) {
+        throw new Error(
+          'Jalankan migrasi SQL supabase/migrations/003_session_control.sql di Supabase terlebih dahulu.'
+        );
+      }
       throw new Error(error.message);
     }
     user = data;

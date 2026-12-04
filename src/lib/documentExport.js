@@ -2,6 +2,7 @@ const VALID_FORMATS = new Set([
   'pdf',
   'docx',
   'doc',
+  'xlsx',
   'csv',
   'md',
   'txt',
@@ -15,9 +16,9 @@ const FORMAT_ALIASES = {
   markdown: 'md',
   text: 'txt',
   plaintext: 'txt',
-  excel: 'csv',
-  xls: 'csv',
-  xlsx: 'csv',
+  excel: 'xlsx',
+  xls: 'xlsx',
+  spreadsheet: 'xlsx',
   htm: 'html',
 };
 
@@ -25,6 +26,7 @@ export const SUPPORTED_EXPORT_FORMATS = [
   { id: 'pdf', label: 'PDF' },
   { id: 'docx', label: 'DOCX' },
   { id: 'doc', label: 'DOC' },
+  { id: 'xlsx', label: 'XLSX' },
   { id: 'csv', label: 'CSV' },
   { id: 'html', label: 'HTML' },
   { id: 'md', label: 'MD' },
@@ -647,11 +649,175 @@ function generateJsonBlob({ title, content }) {
   }
 }
 
+function parseCsvRows(text) {
+  const rows = [];
+  let currentRow = [];
+  let currentCell = '';
+  let inQuotes = false;
+  const input = String(text || '').replace(/\r\n/g, '\n');
+
+  for (let i = 0; i < input.length; i += 1) {
+    const ch = input[i];
+    if (inQuotes) {
+      if (ch === '"' && input[i + 1] === '"') {
+        currentCell += '"';
+        i += 1;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        currentCell += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      currentRow.push(currentCell.trim());
+      currentCell = '';
+    } else if (ch === '\n') {
+      currentRow.push(currentCell.trim());
+      if (currentRow.some((c) => c !== '')) rows.push(currentRow);
+      currentRow = [];
+      currentCell = '';
+    } else {
+      currentCell += ch;
+    }
+  }
+  currentRow.push(currentCell.trim());
+  if (currentRow.some((c) => c !== '')) rows.push(currentRow);
+  return rows;
+}
+
+function toExcelCell(rawValue, isHeader = false) {
+  const clean = stripInlineMarkdown(String(rawValue ?? '')).trim();
+  if (isHeader) {
+    return {
+      value: clean,
+      type: String,
+      fontWeight: 'bold',
+      backgroundColor: '#F3F4F6',
+      textColor: '#111827',
+    };
+  }
+  if (/^-?(0|[1-9]\d*)(\.\d+)?$/.test(clean) && clean.length <= 15) {
+    const num = Number(clean);
+    if (Number.isFinite(num)) {
+      return { value: num, type: Number };
+    }
+  }
+  return { value: clean, type: String };
+}
+
+function sanitizeSheetName(rawName, usedNames, fallbackIdx) {
+  const cleaned = String(rawName || '')
+    .replace(/[:\\/?*[\]]+/g, ' ')
+    .trim()
+    .slice(0, 31) || `Sheet ${fallbackIdx}`;
+  let candidate = cleaned;
+  let suffix = 2;
+  while (usedNames.has(candidate.toLowerCase())) {
+    const suffixTag = ` ${suffix++}`;
+    candidate = `${cleaned.slice(0, Math.max(1, 31 - suffixTag.length))}${suffixTag}`;
+  }
+  usedNames.add(candidate.toLowerCase());
+  return candidate;
+}
+
+async function generateXlsxBlob({ title, content }) {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser');
+  const nodes = parseMarkdownNodes(content);
+  const usedNames = new Set();
+  const sheets = [];
+
+  let lastHeading = title || 'Sheet 1';
+  nodes.forEach((node) => {
+    if (node.type === 'heading') {
+      lastHeading = node.text;
+    } else if (node.type === 'table') {
+      const sheetName = sanitizeSheetName(lastHeading, usedNames, sheets.length + 1);
+      const colCount = Math.max(
+        node.headers.length,
+        ...node.rows.map((r) => r.length),
+        1
+      );
+      const colWidths = Array(colCount).fill(14);
+      const makeSheetRow = (cells, isHeader) =>
+        Array.from({ length: colCount }, (_, ci) => {
+          const cellObj = toExcelCell(cells[ci] ?? '', isHeader);
+          const len = String(cellObj.value ?? '').length + 4;
+          if (len > colWidths[ci]) colWidths[ci] = Math.min(48, len);
+          return cellObj;
+        });
+
+      sheets.push({
+        sheet: sheetName,
+        columns: colWidths.map((width) => ({ width })),
+        data: [
+          makeSheetRow(node.headers, true),
+          ...node.rows.map((r) => makeSheetRow(r, false)),
+        ],
+      });
+    }
+  });
+
+  if (sheets.length === 0) {
+    const trimmed = String(content || '').trim();
+    const looksCsv = trimmed.includes(',') && trimmed.includes('\n');
+    if (looksCsv) {
+      const rows = parseCsvRows(trimmed);
+      if (rows.length > 0) {
+        const colCount = Math.max(...rows.map((r) => r.length), 1);
+        const colWidths = Array(colCount).fill(14);
+        const data = rows.map((row, ri) =>
+          Array.from({ length: colCount }, (_, ci) => {
+            const cellObj = toExcelCell(row[ci] ?? '', ri === 0);
+            const len = String(cellObj.value ?? '').length + 4;
+            if (len > colWidths[ci]) colWidths[ci] = Math.min(48, len);
+            return cellObj;
+          })
+        );
+        sheets.push({
+          sheet: sanitizeSheetName(title || 'Data', usedNames, 1),
+          columns: colWidths.map((width) => ({ width })),
+          data,
+        });
+      }
+    }
+  }
+
+  if (sheets.length === 0) {
+    const dataRows = [
+      [toExcelCell('Section', true), toExcelCell('Content', true)],
+      ...(title ? [[toExcelCell('Title'), toExcelCell(title)]] : []),
+      ...nodes
+        .filter((n) => n.type !== 'hr')
+        .map((n) => [
+          toExcelCell(n.type === 'heading' ? `H${n.level}` : n.type),
+          toExcelCell(n.text || ''),
+        ]),
+    ];
+    sheets.push({
+      sheet: sanitizeSheetName(title || 'Document', usedNames, 1),
+      columns: [{ width: 16 }, { width: 64 }],
+      data: dataRows,
+    });
+  }
+
+  if (sheets.length === 1) {
+    const [only] = sheets;
+    return writeXlsxFile(only.data, {
+      sheet: only.sheet,
+      columns: only.columns,
+    }).toBlob();
+  }
+
+  return writeXlsxFile(sheets).toBlob();
+}
+
 export async function exportDocumentBlob({ title, content, format }) {
   const fmt = normalizeDocFormat(format);
   if (fmt === 'pdf') return generatePdfBlob({ title, content });
   if (fmt === 'docx') return generateDocxBlob({ title, content });
   if (fmt === 'doc') return generateHtmlBlob({ title, content, wordCompat: true });
+  if (fmt === 'xlsx') return generateXlsxBlob({ title, content });
   if (fmt === 'csv') return generateCsvBlob({ content });
   if (fmt === 'html') return generateHtmlBlob({ title, content, wordCompat: false });
   if (fmt === 'json') return generateJsonBlob({ title, content });

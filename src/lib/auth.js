@@ -71,12 +71,14 @@ export function verifyAdminCredentials(inputUsername, inputPassword) {
   return false;
 }
 
-export function signSessionToken({ userId, role = 'user', userName = '' }) {
+export function signSessionToken({ userId, role = 'user', userName = '', sessionVersion = null }) {
   const safeUser = sanitizeUserId(userId);
   const exp = Date.now() + 30 * 24 * 60 * 60 * 1000;
-  const payload = Buffer.from(
-    JSON.stringify({ userId: safeUser, role, userName, exp })
-  ).toString('base64url');
+  const payloadObj = { userId: safeUser, role, userName, exp };
+  if (Number.isInteger(sessionVersion)) {
+    payloadObj.sv = sessionVersion;
+  }
+  const payload = Buffer.from(JSON.stringify(payloadObj)).toString('base64url');
   const sig = crypto
     .createHmac('sha256', getSigningSecret())
     .update(payload)
@@ -109,6 +111,7 @@ export function verifySessionToken(token) {
       userId: sanitizeUserId(parsed.userId),
       role: parsed.role === 'admin' ? 'admin' : 'user',
       userName: parsed.userName || parsed.userId,
+      sessionVersion: Number.isInteger(parsed.sv) ? parsed.sv : null,
     };
   } catch {
     return null;
@@ -161,10 +164,16 @@ export async function getAuthContext() {
     };
   }
 
-  // Enforce active & non-expired token in Supabase for tenant sessions
+  // Enforce active, non-expired & current session version in Supabase for tenant sessions
   if (isSupabaseConfigured() && isUuid(verified.userId)) {
     const liveUser = await getActiveUserById(verified.userId);
-    if (!liveUser) {
+    const sessionRevoked =
+      liveUser &&
+      verified.sessionVersion !== null &&
+      Number.isInteger(liveUser.session_version) &&
+      liveUser.session_version !== verified.sessionVersion;
+
+    if (!liveUser || sessionRevoked) {
       return {
         authRequired: true,
         authenticated: false,

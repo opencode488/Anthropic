@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getAuthContext } from '../../../../lib/auth.js';
-import { getChat, saveChat, deleteChat } from '../../../../lib/chatStore.js';
+import { getChat, saveChat, renameChat, deleteChat } from '../../../../lib/chatStore.js';
 
 export async function GET(_request, context) {
   const auth = await getAuthContext();
@@ -37,6 +37,28 @@ export async function PUT(request, context) {
   } catch (error) {
     console.error('Failed to update chat:', error);
     return NextResponse.json({ error: 'Failed to update chat' }, { status: 500 });
+  }
+}
+
+export async function PATCH(request, context) {
+  const auth = await getAuthContext();
+  if (!auth.authenticated) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  try {
+    const { id } = await context.params;
+    const body = await request.json();
+    const chat = await renameChat(id, body?.title, auth.userId);
+    if (!chat) {
+      return NextResponse.json({ error: 'Chat not found' }, { status: 404 });
+    }
+    return NextResponse.json({ chat });
+  } catch (error) {
+    console.error('Failed to rename chat:', error);
+    return NextResponse.json(
+      { error: error.message || 'Failed to rename chat' },
+      { status: 400 }
+    );
   }
 }
 

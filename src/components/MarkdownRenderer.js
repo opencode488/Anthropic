@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Copy,
   Check,
@@ -9,6 +9,8 @@ import {
   Download,
   Monitor,
   Smartphone,
+  Maximize2,
+  X,
   ChevronDown,
   ChevronRight,
   Brain,
@@ -89,6 +91,7 @@ function ThinkingBlock({ text, isStreaming = false }) {
 function CodeBlock({ language, code, isStreaming = false, attachedImages = [] }) {
   const [copied, setCopied] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [viewportMode, setViewportMode] = useState('desktop');
 
   const langLower = String(language || '').trim().toLowerCase();
@@ -97,9 +100,23 @@ function CodeBlock({ language, code, isStreaming = false, attachedImages = [] })
 
   const tokens = useMemo(() => highlightCode(code, language), [code, language]);
   const previewDoc = useMemo(
-    () => (previewOpen && canPreview ? buildPreviewHtml(code, langLower, attachedImages) : ''),
-    [previewOpen, canPreview, code, langLower, attachedImages]
+    () =>
+      (previewOpen || fullscreenOpen) && canPreview
+        ? buildPreviewHtml(code, langLower, attachedImages)
+        : '',
+    [previewOpen, fullscreenOpen, canPreview, code, langLower, attachedImages]
   );
+
+  useEffect(() => {
+    if (!fullscreenOpen) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        setFullscreenOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [fullscreenOpen]);
 
   const handleCopy = async () => {
     try {
@@ -148,6 +165,15 @@ function CodeBlock({ language, code, isStreaming = false, attachedImages = [] })
               <button
                 type="button"
                 className="md-code-copy-btn"
+                onClick={() => setFullscreenOpen(true)}
+                title="Buka preview layar penuh"
+                aria-label="Fullscreen preview"
+              >
+                <Maximize2 size={12} />
+              </button>
+              <button
+                type="button"
+                className="md-code-copy-btn"
                 onClick={handleDownloadCode}
                 title={`Download .${langLower === 'svg' ? 'svg' : 'html'}`}
                 aria-label="Download file"
@@ -189,6 +215,15 @@ function CodeBlock({ language, code, isStreaming = false, attachedImages = [] })
               >
                 <Smartphone size={12} />
               </button>
+              <button
+                type="button"
+                className="md-code-copy-btn"
+                onClick={() => setFullscreenOpen(true)}
+                title="Layar penuh"
+                aria-label="Fullscreen preview"
+              >
+                <Maximize2 size={12} />
+              </button>
             </div>
           </div>
           <div className="md-preview-canvas">
@@ -225,6 +260,71 @@ function CodeBlock({ language, code, isStreaming = false, attachedImages = [] })
             })}
           </code>
         </pre>
+      )}
+
+      {fullscreenOpen && canPreview && (
+        <div
+          className="md-preview-fullscreen-backdrop"
+          onClick={() => setFullscreenOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fullscreen Live Web Preview"
+        >
+          <div
+            className="md-preview-fullscreen-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="md-preview-bar">
+              <span className="md-preview-label">Live Preview · Fullscreen</span>
+              <div className="md-preview-devices">
+                <button
+                  type="button"
+                  className={`md-code-copy-btn ${viewportMode === 'desktop' ? 'active' : ''}`}
+                  onClick={() => setViewportMode('desktop')}
+                  title="Desktop view"
+                >
+                  <Monitor size={12} />
+                  <span>Desktop</span>
+                </button>
+                <button
+                  type="button"
+                  className={`md-code-copy-btn ${viewportMode === 'mobile' ? 'active' : ''}`}
+                  onClick={() => setViewportMode('mobile')}
+                  title="Mobile view"
+                >
+                  <Smartphone size={12} />
+                  <span>Mobile</span>
+                </button>
+                <button
+                  type="button"
+                  className="md-code-copy-btn"
+                  onClick={handleDownloadCode}
+                  title={`Download .${langLower === 'svg' ? 'svg' : 'html'}`}
+                >
+                  <Download size={12} />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  className="md-code-copy-btn"
+                  onClick={() => setFullscreenOpen(false)}
+                  aria-label="Tutup preview layar penuh"
+                >
+                  <X size={13} />
+                  <span>Tutup</span>
+                </button>
+              </div>
+            </div>
+            <div className="md-preview-fullscreen-canvas">
+              <iframe
+                className={`md-preview-fullscreen-frame ${viewportMode === 'mobile' ? 'mobile' : ''}`}
+                sandbox="allow-scripts"
+                srcDoc={previewDoc}
+                title="Fullscreen Live Web Preview"
+              />
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

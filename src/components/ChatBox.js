@@ -20,12 +20,15 @@ import {
   SlidersHorizontal,
   ChevronRight,
   Download,
+  Mic,
+  MicOff,
 } from 'lucide-react';
 import MarkdownRenderer from '@/components/MarkdownRenderer';
 import UploadModal from '@/components/UploadModal';
 import AnthropicLogo from '@/components/AnthropicLogo';
 import { formatModelDisplayName } from '@/lib/modelSelection';
 import { downloadDocument } from '@/lib/documentExport';
+import { isOfficeFile, parseOfficeFileToText } from '@/lib/fileImport';
 
 function stripThinkingTags(text) {
   return String(text || '')
@@ -61,9 +64,9 @@ const SUGGESTION_CHIPS = [
     prompt: 'Buatkan dokumen/proposal profesional dalam format Word (.docx) tentang ',
   },
   {
-    label: 'Tabel CSV',
+    label: 'Excel (.xlsx)',
     icon: GraduationCap,
-    prompt: 'Buatkan tabel data rapi dalam format CSV untuk ',
+    prompt: 'Buatkan tabel data rapi dalam format Excel (.xlsx) untuk ',
   },
   {
     label: 'Jelaskan',
@@ -210,12 +213,24 @@ export default function ChatBox({
   const [editingText, setEditingText] = useState('');
   const [plusMenuOpen, setPlusMenuOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
+  const [isListening, setIsListening] = useState(false);
 
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
   const abortControllerRef = useRef(null);
   const plusMenuRef = useRef(null);
+  const recognitionRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      try {
+        recognitionRef.current?.stop();
+      } catch {
+        // Ignore cleanup stop errors
+      }
+    };
+  }, []);
 
   useEffect(() => {
     function handleOutsidePlusMenu(e) {
@@ -293,6 +308,19 @@ export default function ChatBox({
           size: file.size,
           dataUrl,
         });
+      } else if (isOfficeFile(file)) {
+        try {
+          const textContent = await parseOfficeFileToText(file, MAX_TEXT_CHARS);
+          added.push({
+            id,
+            kind: 'text',
+            name: file.name,
+            size: file.size,
+            textContent,
+          });
+        } catch (err) {
+          setUploadError(err?.message || `Gagal membaca ${file.name}.`);
+        }
       } else if (isTextFile(file)) {
         const rawText = await file.text();
         const textContent =
@@ -307,7 +335,7 @@ export default function ChatBox({
           textContent,
         });
       } else {
-        setUploadError(`Unsupported file: ${file.name}. Upload images, PDF, or text/code files.`);
+        setUploadError(`Unsupported file: ${file.name}. Upload images, PDF, Word (.docx), Excel (.xlsx), or text/code files.`);
       }
     }
 
@@ -593,6 +621,74 @@ export default function ChatBox({
     textareaRef.current?.focus();
   };
 
+  const handleToggleVoice = () => {
+    setUploadError('');
+    if (isListening && recognitionRef.current) {
+      try {
+        recognitionRef.current.stop();
+      } catch {
+        // Ignore stop errors
+      }
+      setIsListening(false);
+      return;
+    }
+
+    const SpeechRecognitionCtor =
+      typeof window !== 'undefined'
+        ? window.SpeechRecognition || window.webkitSpeechRecognition
+        : null;
+
+    if (!SpeechRecognitionCtor) {
+      setUploadError('Browser ini belum mendukung dikte suara. Gunakan Chrome, Edge, atau Safari.');
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = settings?.language === 'en' ? 'en-US' : 'id-ID';
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.continuous = false;
+
+      recognition.onstart = () => {
+        setIsListening(true);
+      };
+
+      recognition.onresult = (event) => {
+        const transcript = Array.from(event.results || [])
+          .map((res) => res[0]?.transcript || '')
+          .join(' ')
+          .trim();
+        if (transcript) {
+          setInput((prev) => {
+            const base = prev.trimEnd();
+            return base ? `${base} ${transcript}` : transcript;
+          });
+        }
+      };
+
+      recognition.onerror = (event) => {
+        if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
+          setUploadError('Izin mikrofon ditolak. Aktifkan izin mikrofon di pengaturan browser.');
+        } else if (event?.error && event.error !== 'aborted' && event.error !== 'no-speech') {
+          setUploadError(`Gagal merekam suara (${event.error}).`);
+        }
+        setIsListening(false);
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+        textareaRef.current?.focus();
+      };
+
+      recognitionRef.current = recognition;
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setUploadError('Tidak dapat memulai input suara di browser ini.');
+    }
+  };
+
   const canSend =
     (Boolean(input.trim()) || attachments.length > 0) && Boolean(provider && model);
 
@@ -602,7 +698,7 @@ export default function ChatBox({
         ref={fileInputRef}
         type="file"
         multiple
-        accept="image/*,application/pdf,text/*,.md,.json,.csv,.js,.jsx,.ts,.tsx,.py,.html,.css,.xml,.yaml,.yml,.log,.sql,.sh"
+        accept="image/*,application/pdf,text/*,.docx,.xlsx,.xls,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,.md,.json,.csv,.js,.jsx,.ts,.tsx,.py,.html,.css,.xml,.yaml,.yml,.log,.sql,.sh"
         onChange={handleFileChange}
         style={{ display: 'none' }}
       />
@@ -776,6 +872,16 @@ export default function ChatBox({
             {model && (
               <span className="composer-model-hint">{formatModelDisplayName(model)}</span>
             )}
+            <button
+              type="button"
+              className={`composer-mic-btn ${isListening ? 'listening' : ''}`}
+              onClick={handleToggleVoice}
+              disabled={isLoading}
+              title={isListening ? 'Hentikan dikte suara' : 'Dikte pesan lewat mikrofon'}
+              aria-label={isListening ? 'Stop voice input' : 'Start voice input'}
+            >
+              {isListening ? <MicOff size={15} /> : <Mic size={15} />}
+            </button>
             {isLoading ? (
               <button
                 type="button"

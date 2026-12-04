@@ -213,6 +213,46 @@ export async function saveChat({ id, title, provider, model, messages }, userId 
   return chatRecord;
 }
 
+export async function renameChat(id, rawTitle, userId = 'default') {
+  if (!id || !VALID_ID_RE.test(id)) {
+    return null;
+  }
+  const cleanTitle = String(rawTitle || '').trim().slice(0, 80);
+  if (!cleanTitle) {
+    throw new Error('Chat title cannot be empty');
+  }
+
+  const updatedAt = new Date().toISOString();
+  const storageUserId = await resolveStorageUserId(userId);
+  if (shouldUseSupabase(storageUserId)) {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase
+      .from('app_chats')
+      .update({ title: cleanTitle, updated_at: updatedAt })
+      .eq('id', id)
+      .eq('user_id', storageUserId)
+      .select('id, title, updated_at')
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) return null;
+    return {
+      id: data.id,
+      title: data.title,
+      updatedAt: data.updated_at || updatedAt,
+    };
+  }
+
+  const existing = await getChat(id, userId);
+  if (!existing) return null;
+  const nextRecord = { ...existing, title: cleanTitle, updatedAt };
+  await ensureChatsDir(userId);
+  const filePath = getChatFilePath(id, userId);
+  const tempPath = `${filePath}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+  await fs.writeFile(tempPath, JSON.stringify(nextRecord, null, 2), 'utf8');
+  await fs.rename(tempPath, filePath);
+  return { id, title: cleanTitle, updatedAt };
+}
+
 export async function deleteChat(id, userId = 'default') {
   if (!id || !VALID_ID_RE.test(id)) {
     return false;

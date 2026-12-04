@@ -238,7 +238,11 @@ export default function UploadModal({
                     ? 'Image'
                     : file.kind === 'pdf'
                       ? 'PDF'
-                      : 'Text';
+                      : ext === 'docx'
+                        ? 'Word'
+                        : ext === 'xlsx' || ext === 'xls'
+                          ? 'Excel'
+                          : 'Text';
 
                 return (
                   <button
