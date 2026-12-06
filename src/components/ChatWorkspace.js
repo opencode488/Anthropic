@@ -35,7 +35,13 @@ import SettingsModal from '@/components/SettingsModal';
 import AnthropicLogo from '@/components/AnthropicLogo';
 import ThemeToggleButton from '@/components/ThemeToggleButton';
 import { useThemeMode } from '@/lib/theme';
-import { resolveInitialSelection, formatModelDisplayName } from '@/lib/modelSelection';
+import {
+  resolveInitialSelection,
+  formatModelDisplayName,
+  MEMBER_PROVIDER,
+  MEMBER_MODEL_ID,
+  MEMBER_MODEL_NAME,
+} from '@/lib/modelSelection';
 import { downloadDocument, formatChatTranscriptMarkdown } from '@/lib/documentExport';
 
 const ACTIVE_CHAT_STORAGE_KEY = 'agent_ai_active_chat_id';
@@ -90,17 +96,19 @@ export default function ChatWorkspace({
   authInfo = null,
 }) {
   const { theme, setTheme } = useThemeMode();
+  const isMember = authInfo?.role !== 'admin';
   const defaultSelection = resolveInitialSelection(initialModelsData);
   const availableModelsSet = new Set(
     (initialModelsData?.providers?.[defaultSelection.provider]?.models || []).map((m) => m.id)
   );
-  const restoredModel =
-    initialActiveChat?.model && availableModelsSet.has(initialActiveChat.model)
+  const restoredModel = isMember
+    ? MEMBER_MODEL_ID
+    : initialActiveChat?.model && availableModelsSet.has(initialActiveChat.model)
       ? initialActiveChat.model
       : defaultSelection.model;
 
   const [selectedProvider, setSelectedProvider] = useState(
-    initialActiveChat?.provider || defaultSelection.provider
+    isMember ? MEMBER_PROVIDER : initialActiveChat?.provider || defaultSelection.provider
   );
   const [selectedModel, setSelectedModel] = useState(restoredModel);
   const [activeChatId, setActiveChatId] = useState(initialActiveChat?.id || null);
@@ -284,8 +292,10 @@ export default function ChatWorkspace({
       const cached = chatCacheRef.current.get(chatId);
       if (cached) {
         setMessages(cached.messages || []);
-        if (cached.model) setSelectedModel(cached.model);
-        if (cached.provider) setSelectedProvider(cached.provider);
+        if (!isMember) {
+          if (cached.model) setSelectedModel(cached.model);
+          if (cached.provider) setSelectedProvider(cached.provider);
+        }
       } else {
         setLoadingChatId(chatId);
       }
@@ -299,8 +309,10 @@ export default function ChatWorkspace({
           if (activeChatIdRef.current === chat.id) {
             setMessages(chat.messages || []);
             setActiveChatPersistence(chat.id);
-            if (chat.model) setSelectedModel(chat.model);
-            if (chat.provider) setSelectedProvider(chat.provider);
+            if (!isMember) {
+              if (chat.model) setSelectedModel(chat.model);
+              if (chat.provider) setSelectedProvider(chat.provider);
+            }
           }
         }
       } catch (err) {
@@ -309,7 +321,7 @@ export default function ChatWorkspace({
         setLoadingChatId((prev) => (prev === chatId ? null : prev));
       }
     },
-    []
+    [isMember]
   );
 
   const handleDeleteChat = useCallback(async (e, chatId) => {
@@ -652,7 +664,11 @@ export default function ChatWorkspace({
                       </div>
                     )}
                     <div className="history-item-meta">
-                      <span>{formatModelDisplayName(chat.model) || 'Model'}</span>
+                      <span>
+                        {isMember
+                          ? MEMBER_MODEL_NAME
+                          : formatModelDisplayName(chat.model) || 'Model'}
+                      </span>
                       <span>{formatChatTime(chat.updatedAt)}</span>
                     </div>
                   </div>
@@ -1001,6 +1017,7 @@ export default function ChatWorkspace({
               selectedProvider={selectedProvider}
               selectedModel={selectedModel}
               onSelectionChange={handleSelectionChange}
+              isMember={isMember}
             />
           </div>
 
@@ -1174,7 +1191,8 @@ export default function ChatWorkspace({
           <ChatBox
             provider={selectedProvider}
             model={selectedModel}
-            availableModels={availableModels}
+            isMember={isMember}
+            availableModels={isMember ? [] : availableModels}
             messages={messages}
             onMessagesChange={setMessages}
             onPersistMessages={handlePersistMessages}

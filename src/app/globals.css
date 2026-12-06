@@ -242,6 +242,15 @@ body {
   border-color: var(--border-subtle);
 }
 
+.model-pill-btn.model-pill-static {
+  cursor: default;
+}
+
+.model-pill-btn.model-pill-static:hover {
+  background: transparent;
+  border-color: transparent;
+}
+
 .model-pill-label {
   overflow: hidden;
   text-overflow: ellipsis;

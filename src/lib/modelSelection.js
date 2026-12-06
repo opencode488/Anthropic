@@ -155,6 +155,29 @@ export function getModelDescription(modelId) {
   return 'Asisten AI serba bisa';
 }
 
+export const MEMBER_PROVIDER = 'anthropic';
+export const MEMBER_MODEL_ID = 'claude-opus-5.5';
+export const MEMBER_MODEL_NAME = 'Claude Opus 5.5';
+
+export function getMemberModelsPayload() {
+  return {
+    providers: {
+      [MEMBER_PROVIDER]: {
+        available: true,
+        models: [
+          {
+            id: MEMBER_MODEL_ID,
+            name: MEMBER_MODEL_NAME,
+            provider: 'Anthropic',
+            available: true,
+          },
+        ],
+        error: null,
+      },
+    },
+  };
+}
+
 /**
  * Derive initial { provider, model } selection from /api/models payload.
  */

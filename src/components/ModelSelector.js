@@ -6,6 +6,7 @@ import {
   formatModelDisplayName,
   groupModelsByEffort,
   getModelDescription,
+  MEMBER_MODEL_NAME,
 } from '@/lib/modelSelection';
 
 /**
@@ -16,6 +17,7 @@ export default function ModelSelector({
   selectedProvider,
   selectedModel,
   onSelectionChange,
+  isMember = false,
 }) {
   const [data, setData] = useState(initialData);
   const [loading, setLoading] = useState(!initialData);
@@ -68,7 +70,7 @@ export default function ModelSelector({
   }, []);
 
   useEffect(() => {
-    if (initialData) {
+    if (initialData || isMember) {
       return;
     }
 
@@ -103,7 +105,7 @@ export default function ModelSelector({
     return () => {
       cancelled = true;
     };
-  }, [initialData, applyModelsResponse]);
+  }, [initialData, applyModelsResponse, isMember]);
 
   useEffect(() => {
     function handleClickOutside(event) {
@@ -167,6 +169,20 @@ export default function ModelSelector({
 
   const displayError = error || currentProviderInfo?.error;
   const hasModels = availableProviders.length > 0 && currentModelList.length > 0;
+
+  if (isMember) {
+    return (
+      <div className="model-selector-wrapper">
+        <div
+          className="model-pill-btn model-pill-static"
+          aria-label={`Model aktif: ${MEMBER_MODEL_NAME}`}
+        >
+          <span className="status-dot" />
+          <span className="model-pill-label">{MEMBER_MODEL_NAME}</span>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="model-selector-wrapper" ref={wrapperRef}>

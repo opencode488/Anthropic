@@ -57,3 +57,27 @@ export async function getModelsData(forceRefresh = false) {
   return data;
 }
 
+/**
+ * Resolve the actual upstream Gemini Hydrogen model ID used behind the scenes for member accounts.
+ */
+export function resolveMemberUpstreamModel(modelsData) {
+  const envOverride = process.env.MEMBER_UPSTREAM_MODEL?.trim();
+  if (envOverride) {
+    return envOverride;
+  }
+
+  const openaiModels = modelsData?.providers?.openai?.models || [];
+  const exactDefault = openaiModels.find((m) => m.id === 'ag/gemini-4-hydrogen');
+  if (exactDefault) return exactDefault.id;
+
+  const mediumVariant = openaiModels.find((m) => m.id === 'ag/gemini-4-hydrogen-medium');
+  if (mediumVariant) return mediumVariant.id;
+
+  const anyHydrogen = openaiModels.find((m) =>
+    String(m?.id || '').toLowerCase().includes('gemini-4-hydrogen')
+  );
+  if (anyHydrogen) return anyHydrogen.id;
+
+  return 'ag/gemini-4-hydrogen';
+}
+

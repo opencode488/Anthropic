@@ -1,11 +1,15 @@
 import { NextResponse } from 'next/server';
 import { getAuthContext } from '../../../lib/auth.js';
 import { getModelsData } from '../../../lib/models.js';
+import { getMemberModelsPayload } from '../../../lib/modelSelection.js';
 
 export async function GET(request) {
   const auth = await getAuthContext();
   if (!auth.authenticated) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+  if (auth.role !== 'admin') {
+    return NextResponse.json(getMemberModelsPayload());
   }
   try {
     const url = new URL(request.url);

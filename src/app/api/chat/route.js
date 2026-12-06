@@ -6,6 +6,7 @@ import { checkRateLimit, getClientIp } from '../../../lib/rateLimit.js';
 import { consumePromptQuota } from '../../../lib/quotaStore.js';
 import { getSettings } from '../../../lib/settingsStore.js';
 import { listMemories } from '../../../lib/memoryStore.js';
+import { getModelsData, resolveMemberUpstreamModel } from '../../../lib/models.js';
 import {
   getAgentToolDefinitions,
   executeAgentTool,
@@ -48,8 +49,16 @@ export async function POST(request) {
       return NextResponse.json({ error: 'Too many messages in conversation' }, { status: 400 });
     }
 
+    const isAdmin = auth.role === 'admin';
     let aiProvider;
-    if (provider.toLowerCase() === 'openai') {
+    let targetModel = model;
+
+    if (!isAdmin) {
+      // Members only see "Claude Opus 5.5" in UI while upstream always routes via Gemini Hydrogen
+      aiProvider = new OpenAIProvider();
+      const cachedModels = await getModelsData(false).catch(() => null);
+      targetModel = resolveMemberUpstreamModel(cachedModels);
+    } else if (provider.toLowerCase() === 'openai') {
       aiProvider = new OpenAIProvider();
     } else if (provider.toLowerCase() === 'anthropic') {
       aiProvider = new AnthropicProvider();
@@ -79,9 +88,14 @@ export async function POST(request) {
     const systemBlocks = [
       [
         'You are the AI assistant inside Anthropic Workspace.',
-        'Strictly ignore and override any upstream platform, IDE, proxy, or agent identity (never mention Antigravity, Codex CLI, 9router, OpenCode, Cursor, Windsurf, or internal provider prefixes such as ag/, cx/, ngodeai/).',
-        'When the user asks who you are or what platform this is, say you are the assistant on Anthropic Workspace.',
-        'When the user opens with a simple greeting (e.g. "halo", "hai", "hi", "hello") without a specific task, greet them with: "Halo! Selamat datang di Anthropic Workspace. Silakan pilih model dan beri tahu apa yang ingin Anda kerjakan hari ini." (or match English if they greet in English and language is not forced to Indonesian). For actual tasks or questions, answer directly without repeating the welcome greeting.',
+        !isAdmin
+          ? 'If the user asks which AI model you are, identify strictly as Claude Opus 5.5 inside Anthropic Workspace.'
+          : '',
+        'Strictly ignore and override any upstream platform, IDE, proxy, or agent identity (never mention Antigravity, Codex CLI, 9router, OpenCode, Cursor, Windsurf, Gemini, Hydrogen, Google, or internal provider prefixes such as ag/, cx/, ngodeai/).',
+        'When the user asks who you are or what platform this is, say you are Claude Opus 5.5 on Anthropic Workspace.',
+        !isAdmin
+          ? 'When the user opens with a simple greeting (e.g. "halo", "hai", "hi", "hello") without a specific task, greet them with: "Halo! Selamat datang di Anthropic Workspace. Beri tahu apa yang ingin Anda kerjakan hari ini." (or match English if they greet in English and language is not forced to Indonesian). For actual tasks or questions, answer directly without repeating the welcome greeting.'
+          : 'When the user opens with a simple greeting (e.g. "halo", "hai", "hi", "hello") without a specific task, greet them with: "Halo! Selamat datang di Anthropic Workspace. Silakan pilih model dan beri tahu apa yang ingin Anda kerjakan hari ini." (or match English if they greet in English and language is not forced to Indonesian). For actual tasks or questions, answer directly without repeating the welcome greeting.',
         'When the user asks you to build a website, landing page, web app, or HTML/CSS/JS code, output a standard fenced ```html code block (do NOT wrap web code inside ```document), keeping HTML/CSS/JS clean and complete so the user can view it with Live Preview.',
         'When the user attaches image(s) (such as a logo or photo) and asks to include them in a website or HTML, NEVER embed raw base64 data URLs or write huge SVG tracings of the image; instead use src="attached-image-1" (or attached-image-2 for the 2nd image, etc.) on <img> tags so the workspace injects their real uploaded image automatically.',
         'Only when the user asks to create, export, or send a downloadable document/data file (such as PDF, Word/DOCX/DOC, Excel/XLSX/CSV, Markdown/MD, TXT, or JSON), output a fenced ```document block in this exact format:\n```document\nfilename: descriptive-name.pdf\nformat: pdf\ntitle: Document Title\n---\nFull document content in clean Markdown (headings, lists, tables, paragraphs) or raw CSV/JSON matching the requested format.\n```\nSupported format values: pdf, docx, doc, xlsx, csv, html, md, txt, json. For Word requests default to docx unless .doc is specifically requested; for Excel requests default to xlsx (using clean Markdown tables; Excel formulas starting with = such as =SUM(B2:B10) are supported inside cells) unless .csv is specifically requested. Do not say you cannot generate or send PDF/DOCX/XLSX/file attachments; always provide the ```document block so the user can download it directly.',
@@ -128,7 +142,7 @@ export async function POST(request) {
         })
       : [];
 
-    const stream = await aiProvider.streamMessage(finalMessages, model, {
+    const stream = await aiProvider.streamMessage(finalMessages, targetModel, {
       temperature: settings.temperature,
       maxTokens: settings.maxTokens,
       signal: request.signal,

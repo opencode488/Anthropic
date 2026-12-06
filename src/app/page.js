@@ -2,6 +2,7 @@ import { connection } from 'next/server';
 import { cookies } from 'next/headers';
 import { getAuthContext } from '@/lib/auth';
 import { getModelsData } from '@/lib/models';
+import { getMemberModelsPayload } from '@/lib/modelSelection';
 import { listChats, getChat } from '@/lib/chatStore';
 import { getSettings } from '@/lib/settingsStore';
 import { listMemories } from '@/lib/memoryStore';
@@ -21,6 +22,8 @@ export default async function Home() {
   const cookieStore = await cookies();
   const activeChatCookie = cookieStore.get('agent_ai_chat_id')?.value || '';
 
+  const isAdmin = auth.role === 'admin';
+
   const [
     initialModelsData,
     initialChats,
@@ -30,10 +33,12 @@ export default async function Home() {
     initialQuota,
     initialConfig,
   ] = await Promise.all([
-    Promise.race([
-      getModelsData(false),
-      new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
-    ]),
+    isAdmin
+      ? Promise.race([
+          getModelsData(false),
+          new Promise((resolve) => setTimeout(() => resolve(null), 2500)),
+        ])
+      : Promise.resolve(getMemberModelsPayload()),
     listChats(auth.userId),
     activeChatCookie && activeChatCookie !== 'new'
       ? getChat(activeChatCookie, auth.userId)

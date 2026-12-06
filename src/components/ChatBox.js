@@ -31,7 +31,7 @@ import {
 import MarkdownRenderer from '@/components/MarkdownRenderer';
 import UploadModal from '@/components/UploadModal';
 import AnthropicLogo from '@/components/AnthropicLogo';
-import { formatModelDisplayName } from '@/lib/modelSelection';
+import { formatModelDisplayName, MEMBER_MODEL_NAME } from '@/lib/modelSelection';
 import { downloadDocument } from '@/lib/documentExport';
 import { isOfficeFile, parseOfficeFileToText } from '@/lib/fileImport';
 import {
@@ -212,6 +212,7 @@ function buildMessageApiContent(msg) {
 export default function ChatBox({
   provider,
   model,
+  isMember = false,
   availableModels = [],
   messages,
   onMessagesChange,
@@ -1072,7 +1073,9 @@ export default function ChatBox({
 
           <div className="composer-toolbar-right">
             {model && (
-              <span className="composer-model-hint">{formatModelDisplayName(model)}</span>
+              <span className="composer-model-hint">
+                {isMember ? MEMBER_MODEL_NAME : formatModelDisplayName(model)}
+              </span>
             )}
             <button
               type="button"
@@ -1164,7 +1167,7 @@ export default function ChatBox({
     .reverse()
     .find((m) => m.role === 'assistant' && m.model)?.model;
   const hasSwitchedModel = Boolean(
-    lastAssistantModel && model && lastAssistantModel !== model
+    !isMember && lastAssistantModel && model && lastAssistantModel !== model
   );
 
   const attachedImagesUpTo = (msgIndex) =>
@@ -1264,7 +1267,7 @@ export default function ChatBox({
                 <div className="msg-assistant-content">
                   {msg.model && (
                     <div className="msg-assistant-model">
-                      {formatModelDisplayName(msg.model)}
+                      {isMember ? MEMBER_MODEL_NAME : formatModelDisplayName(msg.model)}
                     </div>
                   )}
                   <div className="msg-assistant-body">
