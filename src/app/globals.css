@@ -988,7 +988,9 @@ body {
   position: fixed;
   inset: 0;
   background: rgba(24, 22, 18, 0.35);
+  backdrop-filter: blur(2px);
   z-index: 60;
+  animation: backdropFadeIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .sidebar-nav {
@@ -1001,10 +1003,18 @@ body {
   height: 100%;
   padding-top: env(safe-area-inset-top, 0px);
   padding-bottom: env(safe-area-inset-bottom, 0px);
+  transition:
+    margin-left 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
+    border-color 0.24s ease;
+  will-change: margin-left, opacity;
 }
 
 .sidebar-nav.desktop-closed {
-  display: none;
+  margin-left: -264px;
+  opacity: 0;
+  border-right-color: transparent;
+  pointer-events: none;
 }
 
 .sidebar-brand-row {
@@ -3132,6 +3142,9 @@ body {
   .sidebar-nav,
   .sidebar-nav.desktop-closed {
     display: flex;
+    margin-left: 0;
+    opacity: 1;
+    pointer-events: auto;
     position: fixed;
     top: 0;
     left: 0;
@@ -3139,7 +3152,7 @@ body {
     width: min(290px, 84vw);
     z-index: 70;
     transform: translateX(-105%);
-    transition: transform 0.2s ease;
+    transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
     box-shadow: 12px 0 36px rgba(24, 22, 18, 0.16);
   }
 
@@ -4054,8 +4067,15 @@ body {
   cursor: col-resize;
   background: var(--border-subtle);
   flex-shrink: 0;
-  transition: background 0.15s ease;
+  transition: background 0.18s ease, width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
   position: relative;
+}
+
+.workspace-resizer.closed {
+  width: 0;
+  opacity: 0;
+  pointer-events: none;
+  overflow: hidden;
 }
 
 .workspace-resizer:hover {
@@ -4063,9 +4083,7 @@ body {
 }
 
 .artifact-pane {
-  width: var(--artifact-pane-width, 48%);
-  min-width: 360px;
-  max-width: 65%;
+  width: clamp(360px, var(--artifact-pane-width, 52%), 65vw);
   height: 100%;
   display: flex;
   flex-direction: column;
@@ -4074,6 +4092,29 @@ body {
   flex-shrink: 0;
   overflow: hidden;
   z-index: 45;
+  transition:
+    margin-right 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 0.24s ease,
+    border-color 0.24s ease;
+  will-change: margin-right, opacity;
+  animation: artifactPaneMount 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.artifact-pane.closed {
+  margin-right: calc(-1 * clamp(360px, var(--artifact-pane-width, 52%), 65vw));
+  opacity: 0;
+  border-left-color: transparent;
+  pointer-events: none;
+}
+
+.app-shell.is-resizing .artifact-pane,
+.app-shell.is-resizing .workspace-resizer,
+.app-shell.is-resizing .sidebar-nav {
+  transition: none !important;
+}
+
+.app-shell.is-resizing .artifact-pane iframe {
+  pointer-events: none;
 }
 
 .artifact-pane.fullscreen {
@@ -4427,11 +4468,24 @@ body {
     width: 100% !important;
     max-width: 100% !important;
     min-width: 0;
+    margin-right: 0 !important;
     height: 100dvh;
     z-index: 80;
     border-left: none;
     padding-top: env(safe-area-inset-top, 0px);
     padding-bottom: env(safe-area-inset-bottom, 0px);
+    animation: none;
+    transform: translateY(0);
+    transition:
+      transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 0.24s ease;
+    will-change: transform, opacity;
+  }
+
+  .artifact-pane.closed {
+    transform: translateY(100%);
+    opacity: 0;
+    pointer-events: none;
   }
 }
 
@@ -4602,4 +4656,136 @@ body {
 .app-shell.with-workspace .composer-toolbar-left,
 .app-shell.with-workspace .composer-toolbar-right {
   gap: 6px;
+}
+
+/* =====================================================
+   Smooth Micro-Animations & Easing Polish
+   ===================================================== */
+@keyframes backdropFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes artifactPaneMount {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes popoverSpringIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes popoverSpringUp {
+  from {
+    opacity: 0;
+    transform: translateY(6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalSpringIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes msgSmoothIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.model-dropdown,
+.top-export-popover,
+.artifact-switcher-menu,
+.artifact-export-menu {
+  animation: popoverSpringIn 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: top left;
+}
+
+.plus-menu-popover.up,
+.msg-retry-popover {
+  animation: popoverSpringUp 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-origin: bottom left;
+}
+
+.modal-backdrop,
+.md-preview-fullscreen-backdrop {
+  backdrop-filter: blur(3px);
+  animation: backdropFadeIn 0.2s ease both;
+}
+
+.modal-panel,
+.upload-modal-panel,
+.md-preview-fullscreen-modal {
+  animation: modalSpringIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.msg-row {
+  animation: msgSmoothIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.broadcast-banner,
+.expiry-warning-banner {
+  animation: msgSmoothIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.md-artifact-card,
+.doc-card,
+.history-item,
+.suggestion-chip,
+.msg-action-btn,
+.composer-upload-pill,
+.workspace-toggle-btn {
+  transition:
+    background-color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.md-artifact-card:hover,
+.suggestion-chip:hover {
+  transform: translateY(-1px);
+}
+
+button:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

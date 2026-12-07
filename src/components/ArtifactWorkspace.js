@@ -120,7 +120,7 @@ export default function ArtifactWorkspace({
     );
   }, [activeArtifact, currentCode]);
 
-  if (!isOpen || !activeArtifact) {
+  if (!activeArtifact) {
     return null;
   }
 
@@ -199,9 +199,10 @@ export default function ArtifactWorkspace({
 
   return (
     <aside
-      className={`artifact-pane ${isFullscreen ? 'fullscreen' : ''}`}
+      className={`artifact-pane ${isOpen ? 'open' : 'closed'} ${isFullscreen ? 'fullscreen' : ''}`}
       style={!isFullscreen ? { '--artifact-pane-width': `${widthPercent}%` } : undefined}
       aria-label="Ruang Kerja Artifact"
+      aria-hidden={!isOpen}
     >
       {/* Top Header Bar (Claude-style) */}
       <div className="artifact-header">

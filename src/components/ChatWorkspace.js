@@ -152,6 +152,7 @@ export default function ChatWorkspace({
   const [selectedArtifactId, setSelectedArtifactId] = useState(null);
   const [customWorkspaceArtifact, setCustomWorkspaceArtifact] = useState(null);
   const [workspaceWidthPct, setWorkspaceWidthPct] = useState(52);
+  const [isResizingWorkspace, setIsResizingWorkspace] = useState(false);
   const exportMenuRef = useRef(null);
   const appShellRef = useRef(null);
 
@@ -226,12 +227,14 @@ export default function ChatWorkspace({
     e.preventDefault();
     const shell = appShellRef.current;
     if (!shell) return;
+    setIsResizingWorkspace(true);
     const onMove = (ev) => {
       const rect = shell.getBoundingClientRect();
       const pct = ((rect.right - ev.clientX) / Math.max(1, rect.width)) * 100;
       setWorkspaceWidthPct(Math.min(62, Math.max(30, Math.round(pct * 10) / 10)));
     };
     const onUp = () => {
+      setIsResizingWorkspace(false);
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       document.body.style.userSelect = '';
@@ -645,7 +648,9 @@ export default function ChatWorkspace({
   return (
     <div
       ref={appShellRef}
-      className={`app-shell ${workspaceOpen && activeArtifact ? 'with-workspace' : ''}`}
+      className={`app-shell ${workspaceOpen && activeArtifact ? 'with-workspace' : ''} ${
+        isResizingWorkspace ? 'is-resizing' : ''
+      }`}
     >
       {mobileSidebarOpen && (
         <div
@@ -1333,14 +1338,15 @@ export default function ChatWorkspace({
         </main>
       </div>
 
-      {workspaceOpen && activeArtifact && (
+      {activeArtifact && (
         <>
           <div
-            className="workspace-resizer"
+            className={`workspace-resizer ${workspaceOpen ? 'open' : 'closed'}`}
             onPointerDown={handleResizerPointerDown}
             role="separator"
             aria-orientation="vertical"
             aria-label="Ubah lebar Ruang Kerja"
+            aria-hidden={!workspaceOpen}
           />
           <ArtifactWorkspace
             isOpen={workspaceOpen}
