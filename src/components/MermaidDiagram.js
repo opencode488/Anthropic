@@ -1,12 +1,16 @@
 'use client';
 
 import React, { useState, useEffect, useId } from 'react';
-import { Copy, Check, Download, Code2, Eye } from 'lucide-react';
+import { Copy, Check, Download, Code2, Eye, PanelRightOpen } from 'lucide-react';
 
 /**
  * Dynamically renders fenced ```mermaid diagrams into interactive, theme-aware SVG.
  */
-export default function MermaidDiagram({ code = '', isStreaming = false }) {
+export default function MermaidDiagram({
+  code = '',
+  isStreaming = false,
+  onOpenWorkspace = null,
+}) {
   const reactId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [svg, setSvg] = useState('');
   const [error, setError] = useState('');
@@ -95,6 +99,17 @@ export default function MermaidDiagram({ code = '', isStreaming = false }) {
           mermaid {isStreaming ? '· menyusun diagram...' : 'diagram'}
         </span>
         <div className="md-code-actions">
+          {onOpenWorkspace && (
+            <button
+              type="button"
+              className="md-code-copy-btn"
+              onClick={onOpenWorkspace}
+              title="Buka di Ruang Kerja"
+            >
+              <PanelRightOpen size={12} />
+              <span>Workspace</span>
+            </button>
+          )}
           {svg && !isStreaming && (
             <>
               <button

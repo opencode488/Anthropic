@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useRef } from 'react';
-import { BarChart3, LineChart as LineIcon, PieChart as PieIcon, Download } from 'lucide-react';
+import { BarChart3, LineChart as LineIcon, PieChart as PieIcon, Download, PanelRightOpen } from 'lucide-react';
 
 const PALETTE = ['#d97757', '#4f7cac', '#2f9e73', '#d9a441', '#8b5cf6', '#e05a6d'];
 
@@ -105,7 +105,11 @@ export function parseChartJsonSpec(raw) {
   }
 }
 
-export default function InteractiveChart({ spec, compact = false }) {
+export default function InteractiveChart({
+  spec,
+  compact = false,
+  onOpenWorkspace = null,
+}) {
   const [chartType, setChartType] = useState(spec?.type || 'bar');
   const [hoverInfo, setHoverInfo] = useState('');
   const svgRef = useRef(null);
@@ -206,6 +210,16 @@ export default function InteractiveChart({ spec, compact = false }) {
           >
             <Download size={13} />
           </button>
+          {onOpenWorkspace && (
+            <button
+              type="button"
+              className="md-chart-type-btn"
+              onClick={onOpenWorkspace}
+              title="Buka grafik di Ruang Kerja"
+            >
+              <PanelRightOpen size={13} />
+            </button>
+          )}
         </div>
       </div>
 

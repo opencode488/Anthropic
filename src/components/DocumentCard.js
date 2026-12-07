@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
-import { FileText, Download, Eye, EyeOff, Loader2 } from 'lucide-react';
+import { FileText, Download, Eye, EyeOff, Loader2, PanelRightOpen } from 'lucide-react';
 import {
   parseDocumentBlock,
   downloadDocument,
@@ -13,6 +13,7 @@ export default function DocumentCard({
   raw,
   isStreaming = false,
   renderPreview = null,
+  onOpenWorkspace = null,
 }) {
   const doc = useMemo(() => parseDocumentBlock(raw), [raw]);
   const [downloadingFmt, setDownloadingFmt] = useState('');
@@ -63,6 +64,17 @@ export default function DocumentCard({
         </div>
 
         <div className="doc-card-actions">
+          {onOpenWorkspace && (
+            <button
+              type="button"
+              className="doc-btn secondary"
+              onClick={onOpenWorkspace}
+              title="Buka di Ruang Kerja sebelah kanan"
+            >
+              <PanelRightOpen size={13} />
+              <span>Ruang Kerja</span>
+            </button>
+          )}
           {!isStreaming && doc.content && (
             <button
               type="button"

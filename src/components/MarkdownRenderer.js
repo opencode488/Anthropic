@@ -15,6 +15,7 @@ import {
   ChevronRight,
   Brain,
   BarChart3,
+  PanelRightOpen,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/syntaxHighlight';
 import DocumentCard from '@/components/DocumentCard';
@@ -186,7 +187,14 @@ function ScaledPreviewCanvas({
   );
 }
 
-function CodeBlock({ language, code, isStreaming = false, attachedImages = [] }) {
+function CodeBlock({
+  language,
+  code,
+  isStreaming = false,
+  attachedImages = [],
+  onOpenWorkspace = null,
+  isActiveArtifact = false,
+}) {
   const [copied, setCopied] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
@@ -249,6 +257,18 @@ function CodeBlock({ language, code, isStreaming = false, attachedImages = [] })
           {isStreaming ? ` · ${code.split('\n').length} baris...` : ''}
         </span>
         <div className="md-code-actions">
+          {onOpenWorkspace && (
+            <button
+              type="button"
+              className={`md-code-copy-btn ${isActiveArtifact ? 'active' : ''}`}
+              onClick={onOpenWorkspace}
+              title="Buka di Ruang Kerja sebelah kanan"
+              aria-label="Buka di Ruang Kerja"
+            >
+              <PanelRightOpen size={12} />
+              <span>Workspace</span>
+            </button>
+          )}
           {canPreview && (
             <>
               <button
@@ -530,7 +550,7 @@ function MarkdownTableBlock({ headers, rows, keyPrefix }) {
   );
 }
 
-function renderMarkdownBlocks(text, keyPrefix) {
+export function renderMarkdownBlocks(text, keyPrefix) {
   const lines = text.split('\n');
   const elements = [];
   let i = 0;
@@ -678,6 +698,9 @@ export default function MarkdownRenderer({
   content = '',
   isStreaming = false,
   attachedImages = [],
+  msgIndex = 0,
+  onOpenWorkspace = null,
+  activeArtifactId = null,
 }) {
   // Split optional <think>...</think> blocks first (including unclosed <think> during streaming)
   const partsWithThinking = [];
@@ -794,6 +817,8 @@ export default function MarkdownRenderer({
     }
   }
 
+  let codeBlockOrdinal = 0;
+
   return (
     <div className="md-root">
       {segments.map((seg) => {
@@ -813,7 +838,32 @@ export default function MarkdownRenderer({
             </React.Fragment>
           );
         }
+        const artifactId = `art-${msgIndex}-${codeBlockOrdinal++}`;
         const langLower = String(seg.language || '').toLowerCase();
+        const openThisArtifact = onOpenWorkspace
+          ? () =>
+              onOpenWorkspace({
+                id: artifactId,
+                msgIndex,
+                kind:
+                  langLower === 'html' || langLower === 'htm' || langLower === 'svg'
+                    ? 'web'
+                    : langLower === 'document' || langLower === 'doc-file'
+                      ? 'document'
+                      : langLower === 'mermaid'
+                        ? 'mermaid'
+                        : langLower === 'chart'
+                          ? 'chart'
+                          : 'code',
+                lang: langLower || 'text',
+                code: seg.value,
+                title: `Snippet (${langLower || 'text'})`,
+                subtitle: (langLower || 'text').toUpperCase(),
+                isStreaming: seg.isStreaming,
+                attachedImages,
+              })
+          : null;
+
         if (langLower === 'document' || langLower === 'doc-file') {
           return (
             <DocumentCard
@@ -821,6 +871,7 @@ export default function MarkdownRenderer({
               raw={seg.value}
               isStreaming={seg.isStreaming}
               renderPreview={(docBody) => renderMarkdownBlocks(docBody, `${seg.key}-prev`)}
+              onOpenWorkspace={openThisArtifact}
             />
           );
         }
@@ -830,13 +881,20 @@ export default function MarkdownRenderer({
               key={seg.key}
               code={seg.value}
               isStreaming={seg.isStreaming}
+              onOpenWorkspace={openThisArtifact}
             />
           );
         }
         if (langLower === 'chart' && !seg.isStreaming) {
           const chartSpec = parseChartJsonSpec(seg.value);
           if (chartSpec) {
-            return <InteractiveChart key={seg.key} spec={chartSpec} />;
+            return (
+              <InteractiveChart
+                key={seg.key}
+                spec={chartSpec}
+                onOpenWorkspace={openThisArtifact}
+              />
+            );
           }
         }
         return (
@@ -846,6 +904,8 @@ export default function MarkdownRenderer({
             code={seg.value}
             isStreaming={seg.isStreaming}
             attachedImages={attachedImages}
+            onOpenWorkspace={openThisArtifact}
+            isActiveArtifact={activeArtifactId === artifactId}
           />
         );
       })}

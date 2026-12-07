@@ -224,6 +224,10 @@ export default function ChatBox({
   settings,
   onUpdateSettings,
   onOpenSettings,
+  onOpenWorkspace = null,
+  onAutoOpenArtifact = null,
+  onStreamingChange = null,
+  activeArtifactId = null,
 }) {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState([]);
@@ -451,6 +455,7 @@ export default function ChatBox({
     ]);
     onPersistMessages?.(historyMessages, { provider: activeProvider, model: activeModel });
     setIsLoading(true);
+    onStreamingChange?.(true);
 
     const controller = new AbortController();
     abortControllerRef.current = controller;
@@ -516,6 +521,7 @@ export default function ChatBox({
 
       const reader = response.body.getReader();
       const decoder = new TextDecoder('utf-8');
+      let autoOpenedWorkspace = false;
 
       while (true) {
         const { value, done } = await reader.read();
@@ -523,6 +529,15 @@ export default function ChatBox({
 
         const textChunk = decoder.decode(value, { stream: true });
         accumulatedText += textChunk;
+        if (
+          !autoOpenedWorkspace &&
+          /```(?:html|htm|svg|document|doc-file|mermaid|chart)[ \t]*\n/i.test(accumulatedText)
+        ) {
+          autoOpenedWorkspace = true;
+          if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+            onAutoOpenArtifact?.(historyMessages.length);
+          }
+        }
         onMessagesChange((prev) => {
           const updated = [...prev];
           const lastIndex = updated.length - 1;
@@ -574,6 +589,7 @@ export default function ChatBox({
     } finally {
       abortControllerRef.current = null;
       setIsLoading(false);
+      onStreamingChange?.(false);
     }
   };
 
@@ -1276,6 +1292,9 @@ export default function ChatBox({
                         content={msg.content}
                         isStreaming={isLoading && index === messages.length - 1}
                         attachedImages={attachedImagesUpTo(index)}
+                        msgIndex={index}
+                        onOpenWorkspace={onOpenWorkspace}
+                        activeArtifactId={activeArtifactId}
                       />
                     ) : isLoading && index === messages.length - 1 ? (
                       <div className="thinking-indicator" role="status" aria-live="polite">

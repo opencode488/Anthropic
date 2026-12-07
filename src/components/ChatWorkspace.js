@@ -28,13 +28,17 @@ import {
   Download,
   Megaphone,
   ExternalLink,
+  PanelRightOpen,
 } from 'lucide-react';
 import ModelSelector from '@/components/ModelSelector';
 import ChatBox from '@/components/ChatBox';
 import SettingsModal from '@/components/SettingsModal';
 import AnthropicLogo from '@/components/AnthropicLogo';
 import ThemeToggleButton from '@/components/ThemeToggleButton';
+import ArtifactWorkspace from '@/components/ArtifactWorkspace';
+import { renderMarkdownBlocks } from '@/components/MarkdownRenderer';
 import { useThemeMode } from '@/lib/theme';
+import { extractArtifactsFromMessages } from '@/lib/artifacts';
 import {
   resolveInitialSelection,
   formatModelDisplayName,
@@ -143,7 +147,76 @@ export default function ChatWorkspace({
   const [editingTitle, setEditingTitle] = useState('');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportingChatFmt, setExportingChatFmt] = useState('');
+  const [isChatStreaming, setIsChatStreaming] = useState(false);
+  const [workspaceOpen, setWorkspaceOpen] = useState(false);
+  const [selectedArtifactId, setSelectedArtifactId] = useState(null);
+  const [customWorkspaceArtifact, setCustomWorkspaceArtifact] = useState(null);
+  const [workspaceWidthPct, setWorkspaceWidthPct] = useState(48);
   const exportMenuRef = useRef(null);
+  const appShellRef = useRef(null);
+
+  const artifacts = useMemo(
+    () => extractArtifactsFromMessages(messages, isChatStreaming),
+    [messages, isChatStreaming]
+  );
+
+  const activeArtifact = useMemo(() => {
+    if (customWorkspaceArtifact && selectedArtifactId === customWorkspaceArtifact.id) {
+      return customWorkspaceArtifact;
+    }
+    if (selectedArtifactId) {
+      const exact = artifacts.find((a) => a.id === selectedArtifactId);
+      if (exact) return exact;
+    }
+    return artifacts.length > 0 ? artifacts[artifacts.length - 1] : null;
+  }, [artifacts, selectedArtifactId, customWorkspaceArtifact]);
+
+  const handleOpenWorkspace = useCallback(
+    (payload) => {
+      if (typeof payload === 'string') {
+        setCustomWorkspaceArtifact(null);
+        setSelectedArtifactId(payload);
+        setWorkspaceOpen(true);
+        return;
+      }
+      if (payload?.id) {
+        const hasExtracted = artifacts.some((a) => a.id === payload.id);
+        if (hasExtracted) {
+          setCustomWorkspaceArtifact(null);
+        } else {
+          setCustomWorkspaceArtifact(payload);
+        }
+        setSelectedArtifactId(payload.id);
+        setWorkspaceOpen(true);
+      }
+    },
+    [artifacts]
+  );
+
+  const handleAutoOpenArtifact = useCallback((assistantMsgIndex) => {
+    setCustomWorkspaceArtifact(null);
+    setSelectedArtifactId(`art-${assistantMsgIndex}-0`);
+    setWorkspaceOpen(true);
+  }, []);
+
+  const handleResizerPointerDown = useCallback((e) => {
+    e.preventDefault();
+    const shell = appShellRef.current;
+    if (!shell) return;
+    const onMove = (ev) => {
+      const rect = shell.getBoundingClientRect();
+      const pct = ((rect.right - ev.clientX) / Math.max(1, rect.width)) * 100;
+      setWorkspaceWidthPct(Math.min(62, Math.max(30, Math.round(pct * 10) / 10)));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      document.body.style.userSelect = '';
+    };
+    document.body.style.userSelect = 'none';
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+  }, []);
 
   const availableModels = useMemo(() => {
     const list = [];
@@ -276,6 +349,9 @@ export default function ChatWorkspace({
     activeChatIdRef.current = null;
     setActiveChatId(null);
     setMessages([]);
+    setWorkspaceOpen(false);
+    setSelectedArtifactId(null);
+    setCustomWorkspaceArtifact(null);
     setActiveChatPersistence('new');
     saveLocalBackup(null, []);
     setMobileSidebarOpen(false);
@@ -285,6 +361,9 @@ export default function ChatWorkspace({
     async (chatId) => {
       if (!chatId) return;
       setMobileSidebarOpen(false);
+      setWorkspaceOpen(false);
+      setSelectedArtifactId(null);
+      setCustomWorkspaceArtifact(null);
       activeChatIdRef.current = chatId;
       setActiveChatId(chatId);
       setActiveChatPersistence(chatId);
@@ -541,7 +620,10 @@ export default function ChatWorkspace({
   });
 
   return (
-    <div className="app-shell">
+    <div
+      ref={appShellRef}
+      className={`app-shell ${workspaceOpen && activeArtifact ? 'with-workspace' : ''}`}
+    >
       {mobileSidebarOpen && (
         <div
           className="sidebar-backdrop"
@@ -1022,6 +1104,19 @@ export default function ChatWorkspace({
           </div>
 
           <div className="top-bar-right">
+            {artifacts.length > 0 && (
+              <button
+                type="button"
+                className={`workspace-toggle-btn ${workspaceOpen ? 'active' : ''}`}
+                onClick={() => setWorkspaceOpen((prev) => !prev)}
+                title={workspaceOpen ? 'Tutup Ruang Kerja' : 'Buka Ruang Kerja di sebelah kanan'}
+              >
+                <PanelRightOpen size={14} />
+                <span className="workspace-toggle-label">Ruang Kerja</span>
+                <span className="workspace-toggle-count">{artifacts.length}</span>
+              </button>
+            )}
+
             {messages.length > 0 && (
               <div className="top-export-wrap" ref={exportMenuRef}>
                 <button
@@ -1202,6 +1297,10 @@ export default function ChatWorkspace({
             onSwitchModel={handleSelectionChange}
             settings={settings}
             onUpdateSettings={handleSaveSettings}
+            onOpenWorkspace={handleOpenWorkspace}
+            onAutoOpenArtifact={handleAutoOpenArtifact}
+            onStreamingChange={setIsChatStreaming}
+            activeArtifactId={workspaceOpen ? activeArtifact?.id || null : null}
             onOpenSettings={() => {
               refreshMemories();
               setSettingsTab('settings');
@@ -1210,6 +1309,32 @@ export default function ChatWorkspace({
           />
         </main>
       </div>
+
+      {workspaceOpen && activeArtifact && (
+        <>
+          <div
+            className="workspace-resizer"
+            onPointerDown={handleResizerPointerDown}
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Ubah lebar Ruang Kerja"
+          />
+          <ArtifactWorkspace
+            isOpen={workspaceOpen}
+            artifacts={artifacts}
+            activeArtifact={activeArtifact}
+            onSelectArtifact={(id) => {
+              setCustomWorkspaceArtifact(null);
+              setSelectedArtifactId(id);
+            }}
+            onClose={() => setWorkspaceOpen(false)}
+            renderMarkdownPreview={(docContent, docKey) =>
+              renderMarkdownBlocks(docContent, `${docKey}-ws`)
+            }
+            widthPercent={workspaceWidthPct}
+          />
+        </>
+      )}
     </div>
   );
 }
