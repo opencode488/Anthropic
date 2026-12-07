@@ -16,6 +16,8 @@ import {
   Brain,
   BarChart3,
   PanelRightOpen,
+  Globe,
+  Loader2,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/syntaxHighlight';
 import DocumentCard from '@/components/DocumentCard';
@@ -187,6 +189,11 @@ function ScaledPreviewCanvas({
   );
 }
 
+function extractHtmlTitleInline(code) {
+  const m = String(code || '').match(/<title[^>]*>([^<]+)<\/title>/i);
+  return m && m[1]?.trim() ? m[1].trim().slice(0, 64) : '';
+}
+
 function CodeBlock({
   language,
   code,
@@ -197,12 +204,18 @@ function CodeBlock({
 }) {
   const [copied, setCopied] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [inlineExpanded, setInlineExpanded] = useState(false);
   const [fullscreenOpen, setFullscreenOpen] = useState(false);
   const [viewportMode, setViewportMode] = useState('desktop');
 
   const langLower = String(language || '').trim().toLowerCase();
-  const canPreview =
-    !isStreaming && (langLower === 'html' || langLower === 'htm' || langLower === 'svg');
+  const isWebArtifact = langLower === 'html' || langLower === 'htm' || langLower === 'svg';
+  const canPreview = !isStreaming && isWebArtifact;
+  const lineCount = code ? code.split('\n').length : 0;
+  const artifactTitle =
+    langLower === 'svg'
+      ? 'Grafik Vektor SVG'
+      : extractHtmlTitleInline(code) || 'Aplikasi Web / HTML';
 
   const tokens = useMemo(() => highlightCode(code, language), [code, language]);
   const previewDoc = useMemo(
@@ -248,6 +261,244 @@ function CodeBlock({
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
+
+  if (isWebArtifact) {
+    return (
+      <div className="md-artifact-wrap">
+        <div
+          className={`md-artifact-card ${isActiveArtifact ? 'active' : ''}`}
+          role="button"
+          tabIndex={0}
+          onClick={() => {
+            if (onOpenWorkspace) onOpenWorkspace();
+            else if (!isStreaming) setFullscreenOpen(true);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              if (onOpenWorkspace) onOpenWorkspace();
+              else if (!isStreaming) setFullscreenOpen(true);
+            }
+          }}
+        >
+          <div className="md-artifact-left">
+            <div className="md-artifact-icon">
+              {isStreaming ? (
+                <Loader2 size={17} className="doc-spin" />
+              ) : (
+                <Globe size={17} />
+              )}
+            </div>
+            <div className="md-artifact-info">
+              <div className="md-artifact-title">{artifactTitle}</div>
+              <div className="md-artifact-meta">
+                <span className="doc-card-badge">{langLower.toUpperCase()}</span>
+                <span>
+                  {isStreaming
+                    ? `Menyusun di Ruang Kerja (${lineCount} baris)...`
+                    : `${lineCount} baris · Klik untuk lihat hasil`}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div
+            className="md-artifact-actions"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {onOpenWorkspace && (
+              <button
+                type="button"
+                className={`doc-btn ${isActiveArtifact ? 'primary' : 'secondary'}`}
+                onClick={onOpenWorkspace}
+                title="Buka preview & kode di Ruang Kerja"
+              >
+                <PanelRightOpen size={13} />
+                <span>{isActiveArtifact ? 'Aktif' : 'Ruang Kerja'}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="doc-btn secondary"
+              onClick={() => setInlineExpanded((prev) => !prev)}
+              title={inlineExpanded ? 'Sembunyikan kode di chat' : 'Intip kode di chat'}
+            >
+              <Code2 size={13} />
+              <span>{inlineExpanded ? 'Tutup' : 'Kode'}</span>
+            </button>
+          </div>
+        </div>
+
+        {inlineExpanded && (
+          <div className="md-code-block" style={{ marginTop: '6px' }}>
+            <div className="md-code-header">
+              <span className="md-code-lang">
+                {language || 'text'}
+                {isStreaming ? ` · ${lineCount} baris...` : ''}
+              </span>
+              <div className="md-code-actions">
+                {canPreview && (
+                  <>
+                    <button
+                      type="button"
+                      className={`md-code-copy-btn ${previewOpen ? 'active' : ''}`}
+                      onClick={() => setPreviewOpen((prev) => !prev)}
+                    >
+                      {previewOpen ? <Code2 size={12} /> : <Eye size={12} />}
+                      <span>{previewOpen ? 'Code' : 'Preview'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="md-code-copy-btn"
+                      onClick={() => setFullscreenOpen(true)}
+                      title="Buka preview layar penuh"
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="md-code-copy-btn"
+                      onClick={handleDownloadCode}
+                      title={`Download .${langLower === 'svg' ? 'svg' : 'html'}`}
+                    >
+                      <Download size={12} />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="md-code-copy-btn"
+                  onClick={handleCopy}
+                >
+                  {copied ? <Check size={12} /> : <Copy size={12} />}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
+                </button>
+              </div>
+            </div>
+
+            {previewOpen && canPreview ? (
+              <div className="md-preview-shell">
+                <div className="md-preview-bar">
+                  <span className="md-preview-label">Live Preview (Sandboxed)</span>
+                  <div className="md-preview-devices">
+                    <button
+                      type="button"
+                      className={`md-code-copy-btn ${viewportMode === 'desktop' ? 'active' : ''}`}
+                      onClick={() => setViewportMode('desktop')}
+                    >
+                      <Monitor size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`md-code-copy-btn ${viewportMode === 'mobile' ? 'active' : ''}`}
+                      onClick={() => setViewportMode('mobile')}
+                    >
+                      <Smartphone size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="md-code-copy-btn"
+                      onClick={() => setFullscreenOpen(true)}
+                    >
+                      <Maximize2 size={12} />
+                    </button>
+                  </div>
+                </div>
+                <ScaledPreviewCanvas
+                  previewDoc={previewDoc}
+                  viewportMode={viewportMode}
+                  isFullscreen={false}
+                />
+              </div>
+            ) : (
+              <pre className="md-code-pre">
+                <code>
+                  {tokens.map((tok, idx) => {
+                    if (tok.type === 'plain') return tok.text;
+                    if (tok.type === 'color') {
+                      return (
+                        <span key={idx} className="tok-color">
+                          <span
+                            className="tok-color-swatch"
+                            style={{ backgroundColor: tok.text }}
+                            aria-hidden="true"
+                          />
+                          {tok.text}
+                        </span>
+                      );
+                    }
+                    return (
+                      <span key={idx} className={`tok-${tok.type}`}>
+                        {tok.text}
+                      </span>
+                    );
+                  })}
+                </code>
+              </pre>
+            )}
+          </div>
+        )}
+
+        {fullscreenOpen && canPreview && (
+          <div
+            className="md-preview-fullscreen-backdrop"
+            onClick={() => setFullscreenOpen(false)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Fullscreen Live Web Preview"
+          >
+            <div
+              className="md-preview-fullscreen-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="md-preview-bar">
+                <span className="md-preview-label">Live Preview · Fullscreen</span>
+                <div className="md-preview-devices">
+                  <button
+                    type="button"
+                    className={`md-code-copy-btn ${viewportMode === 'desktop' ? 'active' : ''}`}
+                    onClick={() => setViewportMode('desktop')}
+                  >
+                    <Monitor size={12} />
+                    <span>Desktop</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`md-code-copy-btn ${viewportMode === 'mobile' ? 'active' : ''}`}
+                    onClick={() => setViewportMode('mobile')}
+                  >
+                    <Smartphone size={12} />
+                    <span>Mobile</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="md-code-copy-btn"
+                    onClick={handleDownloadCode}
+                  >
+                    <Download size={12} />
+                    <span>Download</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="md-code-copy-btn"
+                    onClick={() => setFullscreenOpen(false)}
+                  >
+                    <X size={13} />
+                    <span>Tutup</span>
+                  </button>
+                </div>
+              </div>
+              <ScaledPreviewCanvas
+                previewDoc={previewDoc}
+                viewportMode={viewportMode}
+                isFullscreen={true}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="md-code-block">

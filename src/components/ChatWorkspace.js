@@ -151,7 +151,7 @@ export default function ChatWorkspace({
   const [workspaceOpen, setWorkspaceOpen] = useState(false);
   const [selectedArtifactId, setSelectedArtifactId] = useState(null);
   const [customWorkspaceArtifact, setCustomWorkspaceArtifact] = useState(null);
-  const [workspaceWidthPct, setWorkspaceWidthPct] = useState(48);
+  const [workspaceWidthPct, setWorkspaceWidthPct] = useState(52);
   const exportMenuRef = useRef(null);
   const appShellRef = useRef(null);
 
@@ -173,6 +173,9 @@ export default function ChatWorkspace({
 
   const handleOpenWorkspace = useCallback(
     (payload) => {
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+        setDesktopSidebarOpen(false);
+      }
       if (typeof payload === 'string') {
         setCustomWorkspaceArtifact(null);
         setSelectedArtifactId(payload);
@@ -194,9 +197,29 @@ export default function ChatWorkspace({
   );
 
   const handleAutoOpenArtifact = useCallback((assistantMsgIndex) => {
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setDesktopSidebarOpen(false);
+    }
     setCustomWorkspaceArtifact(null);
     setSelectedArtifactId(`art-${assistantMsgIndex}-0`);
     setWorkspaceOpen(true);
+  }, []);
+
+  const handleToggleWorkspace = useCallback(() => {
+    setWorkspaceOpen((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+        setDesktopSidebarOpen(!next);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleCloseWorkspace = useCallback(() => {
+    setWorkspaceOpen(false);
+    if (typeof window !== 'undefined' && window.innerWidth >= 1024) {
+      setDesktopSidebarOpen(true);
+    }
   }, []);
 
   const handleResizerPointerDown = useCallback((e) => {
@@ -1108,7 +1131,7 @@ export default function ChatWorkspace({
               <button
                 type="button"
                 className={`workspace-toggle-btn ${workspaceOpen ? 'active' : ''}`}
-                onClick={() => setWorkspaceOpen((prev) => !prev)}
+                onClick={handleToggleWorkspace}
                 title={workspaceOpen ? 'Tutup Ruang Kerja' : 'Buka Ruang Kerja di sebelah kanan'}
               >
                 <PanelRightOpen size={14} />
@@ -1327,7 +1350,7 @@ export default function ChatWorkspace({
               setCustomWorkspaceArtifact(null);
               setSelectedArtifactId(id);
             }}
-            onClose={() => setWorkspaceOpen(false)}
+            onClose={handleCloseWorkspace}
             renderMarkdownPreview={(docContent, docKey) =>
               renderMarkdownBlocks(docContent, `${docKey}-ws`)
             }

@@ -4452,3 +4452,154 @@ body {
     font-size: 14px;
   }
 }
+
+/* =====================================================
+   Compact Chat Artifact Card & Clean Split-Screen Layout
+   ===================================================== */
+.md-artifact-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.md-artifact-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  flex-wrap: wrap;
+}
+
+.md-artifact-card:hover {
+  border-color: var(--accent-coral);
+  background: var(--bg-surface-hover);
+}
+
+.md-artifact-card.active {
+  border-color: var(--accent-coral);
+  background: rgba(217, 119, 87, 0.08);
+  box-shadow: 0 0 0 1px rgba(217, 119, 87, 0.25);
+}
+
+.md-artifact-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.md-artifact-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  border: 1px solid rgba(217, 119, 87, 0.3);
+  color: var(--accent-soft-text);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.md-artifact-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.md-artifact-title {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.md-artifact-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+  flex-wrap: wrap;
+}
+
+.md-artifact-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.md-mermaid-streaming {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  font-size: 0.82rem;
+  color: var(--text-secondary);
+  background: var(--bg-surface);
+}
+
+/* Keep middle chat top bar & composer tidy while Right Workspace is open */
+@media (min-width: 1024px) {
+  .app-shell.with-workspace .workspace-main {
+    min-width: 340px;
+  }
+}
+
+.app-shell.with-workspace .top-bar {
+  padding: 8px 12px;
+  gap: 8px;
+}
+
+.app-shell.with-workspace .top-bar-left,
+.app-shell.with-workspace .top-bar-right {
+  gap: 6px;
+}
+
+.app-shell.with-workspace .model-pill-btn {
+  max-width: 180px;
+  padding: 0 8px;
+  font-size: 0.82rem;
+}
+
+.app-shell.with-workspace .new-chat-label,
+.app-shell.with-workspace .top-quota-badge span,
+.app-shell.with-workspace .workspace-toggle-label,
+.app-shell.with-workspace .composer-model-hint {
+  display: none;
+}
+
+.app-shell.with-workspace .top-session-btn {
+  padding: 0 8px;
+}
+
+.app-shell.with-workspace .composer-upload-pill span {
+  display: none;
+}
+
+.app-shell.with-workspace .composer-upload-pill {
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
+.app-shell.with-workspace .composer-toolbar {
+  gap: 6px;
+}
+
+.app-shell.with-workspace .composer-toolbar-left,
+.app-shell.with-workspace .composer-toolbar-right {
+  gap: 6px;
+}

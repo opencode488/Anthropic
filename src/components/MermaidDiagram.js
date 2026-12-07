@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useId } from 'react';
-import { Copy, Check, Download, Code2, Eye, PanelRightOpen } from 'lucide-react';
+import { Copy, Check, Download, Code2, Eye, PanelRightOpen, Loader2 } from 'lucide-react';
 
 /**
  * Dynamically renders fenced ```mermaid diagrams into interactive, theme-aware SVG.
@@ -143,7 +143,12 @@ export default function MermaidDiagram({
         </div>
       </div>
 
-      {!showCode && svg && !isStreaming ? (
+      {isStreaming ? (
+        <div className="md-mermaid-streaming">
+          <Loader2 size={15} className="doc-spin" style={{ color: 'var(--accent-coral)' }} />
+          <span>Menyusun diagram Mermaid ({code.split('\n').length} baris)...</span>
+        </div>
+      ) : !showCode && svg ? (
         <div
           className="md-mermaid-canvas"
           dangerouslySetInnerHTML={{ __html: svg }}
