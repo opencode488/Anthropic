@@ -459,8 +459,7 @@ export default function AdminDashboard({
               type="number"
               min="1"
               max="1000"
-              className="memory-input"
-              style={{ maxWidth: '130px', minWidth: '110px', flex: '0 0 auto' }}
+              className="memory-input admin-limit-input"
               value={dailyLimit}
               onChange={(e) => setDailyLimit(e.target.value)}
               title="Batas prompt per hari"
@@ -559,7 +558,7 @@ export default function AdminDashboard({
                   </button>
                 ))}
               </div>
-              <div className="sidebar-search-box" style={{ minWidth: '180px' }}>
+              <div className="sidebar-search-box admin-search-box">
                 <Search size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
                 <input
                   type="text"

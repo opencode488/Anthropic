@@ -353,7 +353,7 @@ export default function ArtifactWorkspace({
 
           <button
             type="button"
-            className="icon-ghost-btn"
+            className="icon-ghost-btn artifact-fullscreen-btn"
             onClick={() => setIsFullscreen((prev) => !prev)}
             title={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
             aria-label={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
