@@ -5146,6 +5146,108 @@ button:active:not(:disabled) {
   flex-shrink: 0;
 }
 
+.pwa-offline-banner {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  width: min(calc(100% - 24px), 560px);
+  pointer-events: none;
+}
+
+.pwa-offline-banner-inner {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid #e6dfd5;
+  color: #1c1917;
+  box-shadow: 0 10px 28px rgba(28, 25, 23, 0.14);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+html[data-theme='dark'] .pwa-offline-banner-inner {
+  background: rgba(37, 37, 35, 0.96);
+  border-color: #3a3936;
+  color: #f3f1ec;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+}
+
+.pwa-offline-icon {
+  color: #d97757;
+  flex-shrink: 0;
+}
+
+.pwa-offline-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.pwa-offline-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.pwa-offline-retry {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid rgba(217, 119, 87, 0.35);
+  border-radius: 9px;
+  background: rgba(217, 119, 87, 0.12);
+  color: #d97757;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.pwa-offline-retry:hover {
+  background: rgba(217, 119, 87, 0.2);
+}
+
+.pwa-offline-dismiss {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.65;
+  cursor: pointer;
+}
+
+.pwa-offline-dismiss:hover {
+  opacity: 1;
+  background: rgba(128, 128, 128, 0.14);
+}
+
+@media (max-width: 640px) {
+  .pwa-offline-banner-inner {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .pwa-offline-actions {
+    margin-left: auto;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

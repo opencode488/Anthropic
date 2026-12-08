@@ -1,5 +1,6 @@
 import { Geist, Geist_Mono, Newsreader } from "next/font/google";
 import "./globals.css";
+import PwaManager from "@/components/PwaManager";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -50,7 +51,10 @@ export default function RootLayout({ children }) {
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }} />
       </head>
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <PwaManager />
+        {children}
+      </body>
     </html>
   );
 }
