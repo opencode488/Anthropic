@@ -24,7 +24,8 @@ import {
   SUPPORTED_EXPORT_FORMATS,
   replaceFilenameExtension,
 } from '@/lib/documentExport';
-import { buildArtifactPreviewHtml } from '@/lib/artifacts';
+import { buildArtifactPreviewHtml, getCodeExtension } from '@/lib/artifacts';
+import { highlightCode } from '@/lib/syntaxHighlight';
 import MermaidDiagram from '@/components/MermaidDiagram';
 import InteractiveChart, { parseChartJsonSpec } from '@/components/InteractiveChart';
 
@@ -120,6 +121,11 @@ export default function ArtifactWorkspace({
     );
   }, [activeArtifact, currentCode]);
 
+  const codeTokens = useMemo(() => {
+    if (!activeArtifact || activeArtifact.kind !== 'code') return [];
+    return highlightCode(currentCode, activeArtifact.lang);
+  }, [activeArtifact, currentCode]);
+
   if (!activeArtifact) {
     return null;
   }
@@ -135,9 +141,18 @@ export default function ArtifactWorkspace({
   };
 
   const handleDownloadWeb = () => {
-    const ext = activeArtifact.lang === 'svg' ? 'svg' : 'html';
+    const ext =
+      activeArtifact.kind === 'web'
+        ? activeArtifact.lang === 'svg'
+          ? 'svg'
+          : 'html'
+        : getCodeExtension(activeArtifact.lang);
     const mime =
-      ext === 'svg' ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
+      ext === 'svg'
+        ? 'image/svg+xml;charset=utf-8'
+        : ext === 'html'
+          ? 'text/html;charset=utf-8'
+          : 'text/plain;charset=utf-8';
     const contentToSave =
       activeArtifact.kind === 'web' && previewHtmlDoc ? previewHtmlDoc : currentCode;
     const blob = new Blob([contentToSave], { type: mime });
@@ -301,7 +316,12 @@ export default function ArtifactWorkspace({
                   <span className="plus-menu-left">
                     <Download size={14} />
                     <span>
-                      Download .{activeArtifact.lang === 'svg' ? 'svg' : 'html'}
+                      Download .
+                      {activeArtifact.kind === 'web'
+                        ? activeArtifact.lang === 'svg'
+                          ? 'svg'
+                          : 'html'
+                        : getCodeExtension(activeArtifact.lang)}
                     </span>
                   </span>
                 </button>
@@ -524,9 +544,30 @@ export default function ArtifactWorkspace({
             <InteractiveChart spec={chartSpec} />
           </div>
         ) : (
-          <div className="artifact-doc-canvas">
-            <pre className="md-code-pre">
-              <code>{currentCode}</code>
+          <div className="artifact-code-view">
+            <pre className="md-code-pre artifact-code-pre">
+              <code>
+                {codeTokens.map((tok, idx) => {
+                  if (tok.type === 'plain') return tok.text;
+                  if (tok.type === 'color') {
+                    return (
+                      <span key={idx} className="tok-color">
+                        <span
+                          className="tok-color-swatch"
+                          style={{ backgroundColor: tok.text }}
+                          aria-hidden="true"
+                        />
+                        {tok.text}
+                      </span>
+                    );
+                  }
+                  return (
+                    <span key={idx} className={`tok-${tok.type}`}>
+                      {tok.text}
+                    </span>
+                  );
+                })}
+              </code>
             </pre>
           </div>
         )}

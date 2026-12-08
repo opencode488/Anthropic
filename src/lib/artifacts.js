@@ -1,14 +1,48 @@
 import { parseDocumentBlock } from './documentExport';
 
-const ARTIFACT_LANGS = new Set([
-  'html',
-  'htm',
-  'svg',
-  'document',
-  'doc-file',
-  'mermaid',
-  'chart',
-]);
+const LANG_EXTENSIONS = {
+  javascript: 'js',
+  js: 'js',
+  jsx: 'jsx',
+  typescript: 'ts',
+  ts: 'ts',
+  tsx: 'tsx',
+  python: 'py',
+  py: 'py',
+  html: 'html',
+  htm: 'html',
+  svg: 'svg',
+  css: 'css',
+  scss: 'scss',
+  json: 'json',
+  sql: 'sql',
+  bash: 'sh',
+  sh: 'sh',
+  shell: 'sh',
+  yaml: 'yml',
+  yml: 'yml',
+  xml: 'xml',
+  markdown: 'md',
+  md: 'md',
+  java: 'java',
+  go: 'go',
+  rust: 'rs',
+  rs: 'rs',
+  php: 'php',
+  ruby: 'rb',
+  rb: 'rb',
+  c: 'c',
+  cpp: 'cpp',
+  csharp: 'cs',
+  cs: 'cs',
+  txt: 'txt',
+  text: 'txt',
+};
+
+export function getCodeExtension(lang) {
+  const cleaned = String(lang || '').trim().toLowerCase();
+  return LANG_EXTENSIONS[cleaned] || (cleaned && /^[a-z0-9]{1,8}$/.test(cleaned) ? cleaned : 'txt');
+}
 
 function extractHtmlTitle(code) {
   const m = String(code || '').match(/<title[^>]*>([^<]+)<\/title>/i);
@@ -16,6 +50,31 @@ function extractHtmlTitle(code) {
     return m[1].trim().slice(0, 60);
   }
   return '';
+}
+
+function extractCodeTitle(lang, code) {
+  const firstLines = String(code || '').split('\n').slice(0, 5);
+  for (const line of firstLines) {
+    const fileHint = line.match(/(?:file|filename)\s*[:=]\s*([^\s*]+)/i);
+    if (fileHint && fileHint[1]) return fileHint[1].trim().slice(0, 48);
+  }
+  const labelMap = {
+    js: 'Script JavaScript',
+    javascript: 'Script JavaScript',
+    jsx: 'Komponen React',
+    ts: 'Script TypeScript',
+    tsx: 'Komponen TypeScript',
+    py: 'Script Python',
+    python: 'Script Python',
+    css: 'Stylesheet CSS',
+    scss: 'Stylesheet SCSS',
+    sql: 'Query SQL',
+    json: 'Data JSON',
+    bash: 'Perintah Shell',
+    sh: 'Perintah Shell',
+  };
+  const key = String(lang || '').toLowerCase();
+  return labelMap[key] || `Kode ${(lang || 'text').toUpperCase()}`;
 }
 
 function resolveAttachedImagesForArtifact(code, attachedImages = []) {
@@ -64,12 +123,12 @@ export function buildArtifactPreviewHtml(code, lang, attachedImages = []) {
 </html>`;
 }
 
-export function isWorkspaceArtifactLang(lang) {
-  return ARTIFACT_LANGS.has(String(lang || '').trim().toLowerCase());
+export function isWorkspaceArtifactLang() {
+  return true;
 }
 
 /**
- * Extract all renderable workspace artifacts (HTML/SVG, Documents, Mermaid diagrams, Charts)
+ * Extract all renderable workspace artifacts (Web HTML/SVG, Documents, Diagrams, Charts, and Code files)
  * across conversation messages, preserving order and resolving attached images up to each message.
  */
 export function extractArtifactsFromMessages(messages = [], isLoading = false) {
@@ -86,7 +145,6 @@ export function extractArtifactsFromMessages(messages = [], isLoading = false) {
       .flatMap((m) => m.attachments)
       .filter((att) => att?.kind === 'image' && att?.dataUrl);
 
-    // Strip thinking blocks so we don't extract internal thought snippets
     const cleaned = String(msg.content || '')
       .replace(/<think>[\s\S]*?<\/think>/g, '')
       .replace(/<think>[\s\S]*$/g, '');
@@ -118,11 +176,10 @@ export function extractArtifactsFromMessages(messages = [], isLoading = false) {
     }
 
     blocks.forEach((blk, blockIdx) => {
-      if (!isWorkspaceArtifactLang(blk.lang)) return;
       const id = `art-${msgIndex}-${blockIdx}`;
       let kind = 'code';
-      let title = 'Artifact';
-      let subtitle = blk.lang.toUpperCase();
+      let title = extractCodeTitle(blk.lang, blk.code);
+      let subtitle = (blk.lang || 'text').toUpperCase();
 
       if (blk.lang === 'html' || blk.lang === 'htm') {
         kind = 'web';
@@ -157,7 +214,7 @@ export function extractArtifactsFromMessages(messages = [], isLoading = false) {
         msgIndex,
         blockIdx,
         kind,
-        lang: blk.lang,
+        lang: blk.lang || 'text',
         code: blk.code,
         title,
         subtitle,

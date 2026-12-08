@@ -531,7 +531,7 @@ export default function ChatBox({
         accumulatedText += textChunk;
         if (
           !autoOpenedWorkspace &&
-          /```(?:html|htm|svg|document|doc-file|mermaid|chart)[ \t]*\n/i.test(accumulatedText)
+          /```[a-zA-Z0-9_+-]*[ \t]*\n/.test(accumulatedText)
         ) {
           autoOpenedWorkspace = true;
           if (typeof window !== 'undefined' && window.innerWidth >= 1024) {

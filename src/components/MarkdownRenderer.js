@@ -18,6 +18,8 @@ import {
   PanelRightOpen,
   Globe,
   Loader2,
+  FileCode,
+  GitBranch,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/syntaxHighlight';
 import DocumentCard from '@/components/DocumentCard';
@@ -194,6 +196,108 @@ function extractHtmlTitleInline(code) {
   return m && m[1]?.trim() ? m[1].trim().slice(0, 64) : '';
 }
 
+function extractCodeTitleInline(lang, code) {
+  const firstLines = String(code || '').split('\n').slice(0, 5);
+  for (const line of firstLines) {
+    const fileHint = line.match(/(?:file|filename)\s*[:=]\s*([^\s*]+)/i);
+    if (fileHint && fileHint[1]) return fileHint[1].trim().slice(0, 48);
+  }
+  const map = {
+    js: 'Script JavaScript',
+    javascript: 'Script JavaScript',
+    jsx: 'Komponen React',
+    ts: 'Script TypeScript',
+    tsx: 'Komponen TypeScript',
+    py: 'Script Python',
+    python: 'Script Python',
+    css: 'Stylesheet CSS',
+    scss: 'Stylesheet SCSS',
+    sql: 'Query SQL',
+    json: 'Data JSON',
+    bash: 'Perintah Shell',
+    sh: 'Perintah Shell',
+  };
+  const key = String(lang || '').toLowerCase();
+  return map[key] || `Kode ${(lang || 'text').toUpperCase()}`;
+}
+
+function VisualArtifactCard({
+  kind,
+  title,
+  badge,
+  isStreaming = false,
+  lineCount = 0,
+  isActiveArtifact = false,
+  onOpenWorkspace,
+  children,
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const Icon = kind === 'mermaid' ? GitBranch : BarChart3;
+
+  return (
+    <div className="md-artifact-wrap">
+      <div
+        className={`md-artifact-card ${isActiveArtifact ? 'active' : ''}`}
+        role="button"
+        tabIndex={0}
+        onClick={() => onOpenWorkspace?.()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onOpenWorkspace?.();
+          }
+        }}
+      >
+        <div className="md-artifact-left">
+          <div className="md-artifact-icon">
+            {isStreaming ? (
+              <Loader2 size={17} className="doc-spin" />
+            ) : (
+              <Icon size={17} />
+            )}
+          </div>
+          <div className="md-artifact-info">
+            <div className="md-artifact-title">{title}</div>
+            <div className="md-artifact-meta">
+              <span className="doc-card-badge">{badge}</span>
+              <span>
+                {isStreaming
+                  ? `Menyusun di Ruang Kerja (${lineCount} baris)...`
+                  : 'Klik untuk lihat di Ruang Kerja'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="md-artifact-actions" onClick={(e) => e.stopPropagation()}>
+          {onOpenWorkspace && (
+            <button
+              type="button"
+              className={`doc-btn ${isActiveArtifact ? 'primary' : 'secondary'}`}
+              onClick={onOpenWorkspace}
+            >
+              <PanelRightOpen size={13} />
+              <span>{isActiveArtifact ? 'Aktif' : 'Ruang Kerja'}</span>
+            </button>
+          )}
+          {!isStreaming && (
+            <button
+              type="button"
+              className="doc-btn secondary"
+              onClick={() => setExpanded((prev) => !prev)}
+            >
+              <Eye size={13} />
+              <span>{expanded ? 'Tutup' : 'Lihat'}</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {expanded && !isStreaming && <div style={{ marginTop: '6px' }}>{children}</div>}
+    </div>
+  );
+}
+
 function CodeBlock({
   language,
   code,
@@ -212,10 +316,11 @@ function CodeBlock({
   const isWebArtifact = langLower === 'html' || langLower === 'htm' || langLower === 'svg';
   const canPreview = !isStreaming && isWebArtifact;
   const lineCount = code ? code.split('\n').length : 0;
-  const artifactTitle =
-    langLower === 'svg'
+  const artifactTitle = isWebArtifact
+    ? langLower === 'svg'
       ? 'Grafik Vektor SVG'
-      : extractHtmlTitleInline(code) || 'Aplikasi Web / HTML';
+      : extractHtmlTitleInline(code) || 'Aplikasi Web / HTML'
+    : extractCodeTitleInline(langLower, code);
 
   const tokens = useMemo(() => highlightCode(code, language), [code, language]);
   const previewDoc = useMemo(
@@ -262,7 +367,7 @@ function CodeBlock({
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  if (isWebArtifact) {
+  if (isWebArtifact || onOpenWorkspace) {
     return (
       <div className="md-artifact-wrap">
         <div
@@ -271,13 +376,15 @@ function CodeBlock({
           tabIndex={0}
           onClick={() => {
             if (onOpenWorkspace) onOpenWorkspace();
-            else if (!isStreaming) setFullscreenOpen(true);
+            else if (canPreview) setFullscreenOpen(true);
+            else setInlineExpanded((prev) => !prev);
           }}
           onKeyDown={(e) => {
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               if (onOpenWorkspace) onOpenWorkspace();
-              else if (!isStreaming) setFullscreenOpen(true);
+              else if (canPreview) setFullscreenOpen(true);
+              else setInlineExpanded((prev) => !prev);
             }
           }}
         >
@@ -285,18 +392,20 @@ function CodeBlock({
             <div className="md-artifact-icon">
               {isStreaming ? (
                 <Loader2 size={17} className="doc-spin" />
-              ) : (
+              ) : isWebArtifact ? (
                 <Globe size={17} />
+              ) : (
+                <FileCode size={17} />
               )}
             </div>
             <div className="md-artifact-info">
               <div className="md-artifact-title">{artifactTitle}</div>
               <div className="md-artifact-meta">
-                <span className="doc-card-badge">{langLower.toUpperCase()}</span>
+                <span className="doc-card-badge">{(langLower || 'TEXT').toUpperCase()}</span>
                 <span>
                   {isStreaming
                     ? `Menyusun di Ruang Kerja (${lineCount} baris)...`
-                    : `${lineCount} baris · Klik untuk lihat hasil`}
+                    : `${lineCount} baris · Klik untuk buka di Ruang Kerja`}
                 </span>
               </div>
             </div>
@@ -1127,23 +1236,60 @@ export default function MarkdownRenderer({
           );
         }
         if (langLower === 'mermaid') {
+          if (onOpenWorkspace) {
+            return (
+              <VisualArtifactCard
+                key={seg.key}
+                kind="mermaid"
+                title="Diagram Alur"
+                badge="MERMAID"
+                isStreaming={seg.isStreaming}
+                lineCount={seg.value ? seg.value.split('\n').length : 0}
+                isActiveArtifact={activeArtifactId === artifactId}
+                onOpenWorkspace={openThisArtifact}
+              >
+                <MermaidDiagram
+                  code={seg.value}
+                  isStreaming={seg.isStreaming}
+                  onOpenWorkspace={openThisArtifact}
+                />
+              </VisualArtifactCard>
+            );
+          }
           return (
             <MermaidDiagram
               key={seg.key}
               code={seg.value}
               isStreaming={seg.isStreaming}
-              onOpenWorkspace={openThisArtifact}
             />
           );
         }
         if (langLower === 'chart' && !seg.isStreaming) {
           const chartSpec = parseChartJsonSpec(seg.value);
           if (chartSpec) {
+            if (onOpenWorkspace) {
+              return (
+                <VisualArtifactCard
+                  key={seg.key}
+                  kind="chart"
+                  title={chartSpec.title || 'Grafik Data'}
+                  badge="CHART"
+                  isStreaming={false}
+                  lineCount={seg.value ? seg.value.split('\n').length : 0}
+                  isActiveArtifact={activeArtifactId === artifactId}
+                  onOpenWorkspace={openThisArtifact}
+                >
+                  <InteractiveChart
+                    spec={chartSpec}
+                    onOpenWorkspace={openThisArtifact}
+                  />
+                </VisualArtifactCard>
+              );
+            }
             return (
               <InteractiveChart
                 key={seg.key}
                 spec={chartSpec}
-                onOpenWorkspace={openThisArtifact}
               />
             );
           }

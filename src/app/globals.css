@@ -4778,6 +4778,21 @@ button:active:not(:disabled) {
   transform: scale(0.97);
 }
 
+.artifact-code-view {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  background: #171716;
+}
+
+.artifact-code-pre {
+  margin: 0;
+  padding: 16px 18px;
+  min-height: 100%;
+  font-size: 0.85rem;
+  line-height: 1.58;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
