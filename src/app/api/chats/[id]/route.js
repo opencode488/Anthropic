@@ -27,8 +27,8 @@ export async function PUT(request, context) {
   }
   try {
     const contentLength = Number(request.headers.get('content-length') || 0);
-    if (contentLength > 6 * 1024 * 1024) {
-      return NextResponse.json({ error: 'Chat payload too large' }, { status: 413 });
+    if (contentLength > 35 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Chat payload too large (max 35 MB)' }, { status: 413 });
     }
     const { id } = await context.params;
     const body = await request.json();

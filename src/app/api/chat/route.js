@@ -34,8 +34,8 @@ export async function POST(request) {
     }
 
     const contentLength = Number(request.headers.get('content-length') || 0);
-    if (contentLength > 6 * 1024 * 1024) {
-      return NextResponse.json({ error: 'Request payload too large' }, { status: 413 });
+    if (contentLength > 35 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Request payload too large (max 35 MB)' }, { status: 413 });
     }
 
     const body = await request.json();

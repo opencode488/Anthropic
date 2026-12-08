@@ -23,8 +23,8 @@ export async function POST(request) {
   }
   try {
     const contentLength = Number(request.headers.get('content-length') || 0);
-    if (contentLength > 6 * 1024 * 1024) {
-      return NextResponse.json({ error: 'Chat payload too large' }, { status: 413 });
+    if (contentLength > 35 * 1024 * 1024) {
+      return NextResponse.json({ error: 'Chat payload too large (max 35 MB)' }, { status: 413 });
     }
     const body = await request.json();
     const chat = await saveChat(body || {}, auth.userId);

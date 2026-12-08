@@ -58,9 +58,10 @@ function stripThinkingTags(text) {
     .trim();
 }
 
-const MAX_ATTACHMENTS = 3;
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
-const MAX_TEXT_CHARS = 40000;
+const MAX_ATTACHMENTS = 5;
+const MAX_FILE_MB = 25;
+const MAX_FILE_BYTES = MAX_FILE_MB * 1024 * 1024;
+const MAX_TEXT_CHARS = 80000;
 const TEXT_EXTENSIONS = new Set([
   'txt', 'md', 'markdown', 'json', 'csv', 'tsv', 'js', 'jsx', 'mjs', 'cjs',
   'ts', 'tsx', 'py', 'html', 'htm', 'css', 'scss', 'xml', 'yaml', 'yml',
@@ -332,7 +333,7 @@ export default function ChatBox({
     const added = [];
     for (const file of selected) {
       if (file.size > MAX_FILE_BYTES) {
-        setUploadError(`${file.name} exceeds 4 MB limit.`);
+        setUploadError(`${file.name} melebihi batas maksimal ${MAX_FILE_MB} MB per file.`);
         continue;
       }
 
