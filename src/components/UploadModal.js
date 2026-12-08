@@ -10,6 +10,7 @@ import {
   FileCode,
   CornerDownLeft,
 } from 'lucide-react';
+import { listCacheItems } from '@/lib/cacheStorage';
 
 const FILTER_TABS = [
   { id: 'all', label: 'All' },
@@ -48,6 +49,7 @@ export default function UploadModal({
   onTriggerDeviceUpload,
   onSelectRecentFile,
   onDropFiles,
+  userId = 'default',
 }) {
   const [search, setSearch] = useState('');
   const [activeFilter, setActiveFilter] = useState('all');
@@ -63,11 +65,38 @@ export default function UploadModal({
     async function loadRecentFiles() {
       setLoading(true);
       try {
-        const res = await fetch('/api/files');
-        if (!res.ok) return;
-        const json = await res.json();
+        const [serverFiles, cacheRes] = await Promise.all([
+          fetch('/api/files')
+            .then((r) => (r.ok ? r.json() : { files: [] }))
+            .then((j) => j.files || [])
+            .catch(() => []),
+          listCacheItems(userId).catch(() => ({ items: [] })),
+        ]);
+
+        const cachedUploadable = (cacheRes.items || [])
+          .filter((it) => ['image', 'pdf', 'text'].includes(it.kind))
+          .map((it) => ({
+            id: it.id,
+            kind: it.kind,
+            name: it.name,
+            size: it.size || 0,
+            chatTitle: 'Cache Storage',
+            updatedAt: it.updatedAt ? new Date(it.updatedAt).toISOString() : '',
+            ...(it.dataUrl ? { dataUrl: it.dataUrl } : {}),
+            ...(it.textContent ? { textContent: it.textContent } : {}),
+          }));
+
+        const seen = new Set();
+        const merged = [];
+        for (const item of [...cachedUploadable, ...serverFiles]) {
+          const key = `${item.name}:${item.size || 0}`;
+          if (seen.has(key)) continue;
+          seen.add(key);
+          merged.push(item);
+        }
+
         if (!cancelled) {
-          setRecentFiles(json.files || []);
+          setRecentFiles(merged);
         }
       } catch {
         // Ignore transient fetch errors
@@ -82,7 +111,7 @@ export default function UploadModal({
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, userId]);
 
   const filteredFiles = recentFiles.filter((file) => {
     if (!matchesFilter(file, activeFilter)) return false;

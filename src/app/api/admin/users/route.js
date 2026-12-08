@@ -45,6 +45,7 @@ export async function POST(request) {
       durationDays: body?.durationDays,
       expiresAt: body?.expiresAt,
       dailyLimit: body?.dailyLimit,
+      storageLimitMb: body?.storageLimitMb,
     });
     return NextResponse.json(result, { status: 201 });
   } catch (error) {

@@ -161,6 +161,7 @@ export async function getAuthContext() {
       role: 'admin',
       userId: 'admin',
       userName: creds.username || 'Admin',
+      storageLimitMb: 2048,
     };
   }
 
@@ -190,6 +191,7 @@ export async function getAuthContext() {
       userName: liveUser.name,
       expiresAt: liveUser.expires_at,
       dailyLimit: liveUser.daily_limit ?? 50,
+      storageLimitMb: liveUser.storage_limit_mb ?? 100,
     };
   }
 

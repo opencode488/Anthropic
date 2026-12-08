@@ -53,6 +53,7 @@ export default function AdminDashboard({
   const [name, setName] = useState('');
   const [durationDays, setDurationDays] = useState('30');
   const [dailyLimit, setDailyLimit] = useState('50');
+  const [storageLimitMb, setStorageLimitMb] = useState('100');
   const [customDate, setCustomDate] = useState('');
   const [creating, setCreating] = useState(false);
   const [busyId, setBusyId] = useState(null);
@@ -107,6 +108,7 @@ export default function AdminDashboard({
       const payload = {
         name: name.trim(),
         dailyLimit: Number(dailyLimit) || 50,
+        storageLimitMb: Number(storageLimitMb) || 100,
         durationDays:
           durationDays === 'lifetime' || durationDays === 'custom'
             ? null
@@ -146,6 +148,7 @@ export default function AdminDashboard({
       typeof patch.is_active === 'boolean' ||
       typeof patch.single_session === 'boolean' ||
       patch.daily_limit !== undefined ||
+      patch.storage_limit_mb !== undefined ||
       patch.resetDailyUsage === true;
 
     setError('');
@@ -161,6 +164,9 @@ export default function AdminDashboard({
                   ? { single_session: patch.single_session }
                   : {}),
                 ...(patch.daily_limit !== undefined ? { daily_limit: patch.daily_limit } : {}),
+                ...(patch.storage_limit_mb !== undefined
+                  ? { storage_limit_mb: patch.storage_limit_mb }
+                  : {}),
                 ...(patch.resetDailyUsage === true ? { prompts_used: 0 } : {}),
               }
             : u
@@ -462,6 +468,22 @@ export default function AdminDashboard({
               disabled={!supabaseConfigured || creating}
             />
 
+            <select
+              className="setting-select"
+              value={storageLimitMb}
+              onChange={(e) => setStorageLimitMb(e.target.value)}
+              title="Kapasitas Cache Storage (MB)"
+              aria-label="Kapasitas Cache Storage"
+              disabled={!supabaseConfigured || creating}
+            >
+              <option value="25">Cache 25 MB</option>
+              <option value="50">Cache 50 MB</option>
+              <option value="100">Cache 100 MB</option>
+              <option value="250">Cache 250 MB</option>
+              <option value="500">Cache 500 MB</option>
+              <option value="1024">Cache 1 GB</option>
+            </select>
+
             {durationDays === 'custom' && (
               <input
                 type="date"
@@ -591,6 +613,7 @@ export default function AdminDashboard({
                         <code>{user.token_preview}</code>
                         <span>Exp: {formatDate(user.expires_at)} ({getRemainingLabel(user.expires_at)})</span>
                         <span>Hari ini: {user.prompts_used || 0}/{user.daily_limit || 50}</span>
+                        <span>Cache: {user.storage_limit_mb || 100} MB</span>
                         <span>{user.chat_count || 0} chats</span>
                       </div>
                     </div>
@@ -610,6 +633,26 @@ export default function AdminDashboard({
                         <option value={50}>50/hari</option>
                         <option value={100}>100/hari</option>
                         <option value={200}>200/hari</option>
+                      </select>
+
+                      <select
+                        className="admin-row-btn"
+                        aria-label={`Cache storage limit for ${user.name}`}
+                        disabled={isBusy}
+                        value={user.storage_limit_mb || 100}
+                        onChange={(e) =>
+                          handlePatchUser(user.id, {
+                            storage_limit_mb: Number(e.target.value),
+                          })
+                        }
+                        title="Ubah batas Cache Storage member"
+                      >
+                        <option value={25}>Cache 25 MB</option>
+                        <option value={50}>Cache 50 MB</option>
+                        <option value={100}>Cache 100 MB</option>
+                        <option value={250}>Cache 250 MB</option>
+                        <option value={500}>Cache 500 MB</option>
+                        <option value={1024}>Cache 1 GB</option>
                       </select>
                       <button
                         type="button"

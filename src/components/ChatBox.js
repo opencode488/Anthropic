@@ -34,6 +34,8 @@ import AnthropicLogo from '@/components/AnthropicLogo';
 import { formatModelDisplayName, MEMBER_MODEL_NAME } from '@/lib/modelSelection';
 import { downloadDocument } from '@/lib/documentExport';
 import { isOfficeFile, parseOfficeFileToText } from '@/lib/fileImport';
+import { saveCacheItem } from '@/lib/cacheStorage';
+import { extractArtifactsFromMessages } from '@/lib/artifacts';
 import {
   BUILTIN_PROMPT_TEMPLATES,
   loadCustomPromptTemplates,
@@ -229,6 +231,7 @@ export default function ChatBox({
   onAutoOpenArtifact = null,
   onStreamingChange = null,
   activeArtifactId = null,
+  authInfo = null,
 }) {
   const [input, setInput] = useState('');
   const [attachments, setAttachments] = useState([]);
@@ -390,6 +393,25 @@ export default function ChatBox({
 
     if (added.length > 0) {
       setAttachments((prev) => [...prev, ...added]);
+      const cacheUserId = authInfo?.userId || 'default';
+      const cacheLimitMb = authInfo?.storageLimitMb || 100;
+      for (const att of added) {
+        const ext = att.name?.split('.').pop()?.toUpperCase() || att.kind.toUpperCase();
+        saveCacheItem(
+          cacheUserId,
+          {
+            id: `upload-${cacheUserId}-${att.name}-${att.size}`,
+            category: 'upload',
+            kind: att.kind,
+            name: att.name,
+            subtitle: ext,
+            size: att.size,
+            ...(att.dataUrl ? { dataUrl: att.dataUrl } : {}),
+            ...(att.textContent ? { textContent: att.textContent } : {}),
+          },
+          cacheLimitMb
+        );
+      }
     }
   };
 
@@ -561,6 +583,35 @@ export default function ChatBox({
         model: activeModel,
       });
       onMemoryUpdated?.();
+
+      const generated = extractArtifactsFromMessages(
+        [{ role: 'assistant', content: accumulatedText }],
+        false
+      );
+      if (generated.length > 0) {
+        const cacheUserId = authInfo?.userId || 'default';
+        const cacheLimitMb = authInfo?.storageLimitMb || 100;
+        generated.forEach((art) => {
+          saveCacheItem(
+            cacheUserId,
+            {
+              id: `art-${cacheUserId}-${art.title}-${art.code.length}`,
+              category:
+                art.kind === 'web' || art.kind === 'mermaid' || art.kind === 'chart'
+                  ? 'design'
+                  : art.kind === 'document'
+                    ? 'document'
+                    : 'code',
+              kind: art.kind,
+              name: art.title,
+              subtitle: art.subtitle,
+              size: new Blob([art.code || '']).size,
+              textContent: art.code,
+            },
+            cacheLimitMb
+          );
+        });
+      }
     } catch (error) {
       if (error?.name === 'AbortError') {
         const partial = accumulatedText
@@ -1137,6 +1188,7 @@ export default function ChatBox({
     <UploadModal
       key={uploadModalOpen ? 'upload-open' : 'upload-closed'}
       isOpen={uploadModalOpen}
+      userId={authInfo?.userId || 'default'}
       onClose={() => setUploadModalOpen(false)}
       onTriggerDeviceUpload={() => {
         fileInputRef.current?.click();

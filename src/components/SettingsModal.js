@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   X,
   Plus,
@@ -12,8 +12,22 @@ import {
   HelpCircle,
   Sun,
   Moon,
+  HardDrive,
+  Download,
+  FileText,
+  FileCode,
+  Globe,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { useThemeMode } from '@/lib/theme';
+import {
+  listCacheItems,
+  deleteCacheItem,
+  clearUserCache,
+  formatStorageSize,
+  getCacheAutoSaveEnabled,
+  setCacheAutoSaveEnabled,
+} from '@/lib/cacheStorage';
 
 export default function SettingsModal({
   isOpen,
@@ -38,6 +52,41 @@ export default function SettingsModal({
   const [saveMessage, setSaveMessage] = useState('');
   const [newFact, setNewFact] = useState('');
   const [addingFact, setAddingFact] = useState(false);
+  const [cacheItems, setCacheItems] = useState([]);
+  const [cacheUsedBytes, setCacheUsedBytes] = useState(0);
+  const [cacheLoading, setCacheLoading] = useState(false);
+  const [cacheFilter, setCacheFilter] = useState('all');
+  const [autoSaveCache, setAutoSaveCache] = useState(() =>
+    getCacheAutoSaveEnabled(authInfo?.userId || 'default')
+  );
+
+  const storageLimitMb =
+    authInfo?.role === 'admin'
+      ? Number(authInfo?.storageLimitMb) || 2048
+      : Number(authInfo?.storageLimitMb) || 100;
+  const storageLimitBytes = storageLimitMb * 1024 * 1024;
+
+  const refreshCache = useCallback(async () => {
+    const res = await listCacheItems(authInfo?.userId || 'default');
+    setCacheItems(res.items || []);
+    setCacheUsedBytes(res.usedBytes || 0);
+    setCacheLoading(false);
+  }, [authInfo?.userId]);
+
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'cache') return undefined;
+    let cancelled = false;
+    listCacheItems(authInfo?.userId || 'default').then((res) => {
+      if (!cancelled) {
+        setCacheItems(res.items || []);
+        setCacheUsedBytes(res.usedBytes || 0);
+        setCacheLoading(false);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, activeTab, authInfo?.userId]);
 
   if (!isOpen) return null;
 
@@ -96,6 +145,16 @@ export default function SettingsModal({
             >
               <Brain size={14} />
               <span>Memory ({memories.length})</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'cache'}
+              className={`modal-tab-btn ${activeTab === 'cache' ? 'active' : ''}`}
+              onClick={() => setActiveTab('cache')}
+            >
+              <HardDrive size={14} />
+              <span>Cache Storage</span>
             </button>
             <button
               type="button"
@@ -262,6 +321,218 @@ export default function SettingsModal({
               </div>
             )}
           </div>
+        ) : activeTab === 'cache' ? (
+          <div className="modal-body">
+            {(() => {
+              const pct = Math.min(
+                100,
+                Math.round((cacheUsedBytes / Math.max(1, storageLimitBytes)) * 100)
+              );
+              const filteredCache = cacheItems.filter((item) => {
+                if (cacheFilter === 'upload') return item.category === 'upload';
+                if (cacheFilter === 'design') return item.category !== 'upload';
+                return true;
+              });
+
+              const handleDownloadCached = (item) => {
+                if (item.dataUrl) {
+                  const a = document.createElement('a');
+                  a.href = item.dataUrl;
+                  a.download = item.name || 'cached-file';
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  return;
+                }
+                if (item.textContent) {
+                  const ext =
+                    item.kind === 'web'
+                      ? item.subtitle?.toLowerCase() === 'svg'
+                        ? 'svg'
+                        : 'html'
+                      : 'txt';
+                  const filename = item.name?.includes('.')
+                    ? item.name
+                    : `${item.name || 'design'}.${ext}`;
+                  const blob = new Blob([item.textContent], {
+                    type: 'text/plain;charset=utf-8',
+                  });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  a.href = url;
+                  a.download = filename;
+                  document.body.appendChild(a);
+                  a.click();
+                  a.remove();
+                  setTimeout(() => URL.revokeObjectURL(url), 1000);
+                }
+              };
+
+              return (
+                <>
+                  <div className="cache-quota-card">
+                    <div className="cache-quota-head">
+                      <span className="cache-quota-title">
+                        Kapasitas Cache Storage ({cacheItems.length} item)
+                      </span>
+                      <span className="cache-quota-val">
+                        {formatStorageSize(cacheUsedBytes)} /{' '}
+                        {authInfo?.role === 'admin' && storageLimitMb >= 2048
+                          ? 'Unlimited (Admin)'
+                          : `${storageLimitMb} MB`}
+                      </span>
+                    </div>
+                    <div className="sidebar-quota-bar" style={{ height: '7px' }}>
+                      <div
+                        className="sidebar-quota-fill"
+                        style={{
+                          width: `${pct}%`,
+                          background: pct > 85 ? 'var(--error-color)' : 'var(--accent-coral)',
+                        }}
+                      />
+                    </div>
+                    <div className="cache-quota-sub">
+                      <span>Terpakai {pct}% dari alokasi memori</span>
+                      <span>File lama otomatis digeser jika penuh</span>
+                    </div>
+                  </div>
+
+                  <label className="setting-toggle-row">
+                    <div className="setting-toggle-copy">
+                      <div className="setting-toggle-title">
+                        Auto-Simpan Desain &amp; File Upload
+                      </div>
+                      <div className="setting-toggle-desc">
+                        Otomatis simpan foto/file yang diunggah serta hasil desain website, dokumen, dan grafik ke Cache Storage
+                      </div>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={autoSaveCache}
+                      onChange={(e) => {
+                        const checked = e.target.checked;
+                        setAutoSaveCache(checked);
+                        setCacheAutoSaveEnabled(authInfo?.userId || 'default', checked);
+                      }}
+                    />
+                  </label>
+
+                  <div className="cache-filter-row">
+                    {[
+                      { id: 'all', label: `Semua (${cacheItems.length})` },
+                      {
+                        id: 'design',
+                        label: `Desain & Hasil (${cacheItems.filter((i) => i.category !== 'upload').length})`,
+                      },
+                      {
+                        id: 'upload',
+                        label: `File Upload (${cacheItems.filter((i) => i.category === 'upload').length})`,
+                      },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        className={`admin-filter-pill ${cacheFilter === tab.id ? 'active' : ''}`}
+                        onClick={() => setCacheFilter(tab.id)}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="cache-item-list">
+                    {cacheLoading ? (
+                      <div className="history-empty">Memuat Cache Storage...</div>
+                    ) : filteredCache.length === 0 ? (
+                      <div className="history-empty">
+                        Belum ada file atau desain di Cache Storage. Upload foto/dokumen atau buat desain untuk menyimpannya otomatis.
+                      </div>
+                    ) : (
+                      filteredCache.map((item) => {
+                        const Icon =
+                          item.kind === 'image'
+                            ? ImageIcon
+                            : item.kind === 'web'
+                              ? Globe
+                              : item.kind === 'code'
+                                ? FileCode
+                                : FileText;
+                        return (
+                          <div key={item.id} className="cache-item-row">
+                            <div className="cache-item-left">
+                              {item.kind === 'image' && item.dataUrl ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={item.dataUrl}
+                                  alt={item.name}
+                                  className="cache-item-thumb"
+                                />
+                              ) : (
+                                <div className="cache-item-icon">
+                                  <Icon size={16} />
+                                </div>
+                              )}
+                              <div className="cache-item-info">
+                                <div className="cache-item-name">{item.name}</div>
+                                <div className="cache-item-meta">
+                                  <span className="doc-card-badge">
+                                    {item.category === 'upload' ? 'UPLOAD' : 'DESAIN'}
+                                  </span>
+                                  <span>{item.subtitle || item.kind}</span>
+                                  <span>{formatStorageSize(item.size)}</span>
+                                </div>
+                              </div>
+                            </div>
+                            <div className="cache-item-actions">
+                              <button
+                                type="button"
+                                className="history-rename-btn"
+                                onClick={() => handleDownloadCached(item)}
+                                title="Download file dari cache"
+                                aria-label={`Download ${item.name}`}
+                              >
+                                <Download size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className="history-delete-btn"
+                                onClick={async () => {
+                                  await deleteCacheItem(item.id);
+                                  refreshCache();
+                                }}
+                                title="Hapus dari cache"
+                                aria-label={`Hapus ${item.name}`}
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      })
+                    )}
+                  </div>
+
+                  {cacheItems.length > 0 && (
+                    <div className="modal-footer">
+                      <span className="save-status-text">
+                        Tersimpan lokal di browser untuk akun ini
+                      </span>
+                      <button
+                        type="button"
+                        className="msg-action-btn"
+                        onClick={async () => {
+                          await clearUserCache(authInfo?.userId || 'default');
+                          refreshCache();
+                        }}
+                      >
+                        Bersihkan Semua Cache
+                      </button>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+          </div>
         ) : (
           <div className="modal-body">
             <div className="help-card">
@@ -283,7 +554,7 @@ export default function SettingsModal({
             <div className="help-card">
               <div className="help-card-title">Fitur Aktif</div>
               <div className="help-desc">
-                Mendukung ganti model AI &amp; level reasoning, unggah gambar/PDF/kode (maks 3 file, 4 MB), live preview web HTML/SVG, ekspor dokumen PDF/Word/CSV, riwayat chat permanen, dan memory lintas chat.
+                Mendukung ganti model AI &amp; level reasoning, unggah gambar/PDF/Word/Excel (maks 5 file, 25 MB), Ruang Kerja split-screen, ekspor dokumen PDF/Word/Excel, Cache Storage otomatis, riwayat chat permanen, dan memory lintas chat.
               </div>
             </div>
           </div>

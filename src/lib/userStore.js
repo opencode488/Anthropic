@@ -140,6 +140,7 @@ function sanitizePublicUser(row) {
   return {
     ...safe,
     daily_limit: Number(safe.daily_limit) || 50,
+    storage_limit_mb: Number(safe.storage_limit_mb) || 100,
     single_session: safe.single_session !== false,
     session_version: Number.isInteger(safe.session_version) ? safe.session_version : null,
   };
@@ -223,6 +224,7 @@ export async function createUser({
   durationDays = 30,
   expiresAt = null,
   dailyLimit = 50,
+  storageLimitMb = 100,
 }) {
   if (!isSupabaseConfigured()) {
     throw new Error('Supabase is not configured');
@@ -266,6 +268,7 @@ export async function createUser({
   }
 
   const safeLimit = Math.min(1000, Math.max(1, Number(dailyLimit) || 50));
+  const safeStorageMb = Math.min(5120, Math.max(10, Number(storageLimitMb) || 100));
   const plainToken = generateUserToken();
 
   const basePayload = {
@@ -281,13 +284,17 @@ export async function createUser({
     .insert({
       ...basePayload,
       daily_limit: safeLimit,
+      storage_limit_mb: safeStorageMb,
       single_session: true,
       session_version: 1,
     })
     .select('*')
     .single();
 
-  if (res.error && /daily_limit|single_session|session_version/i.test(res.error.message || '')) {
+  if (
+    res.error &&
+    /daily_limit|storage_limit_mb|single_session|session_version/i.test(res.error.message || '')
+  ) {
     res = await supabase
       .from('app_users')
       .insert({ ...basePayload, daily_limit: safeLimit })
@@ -328,6 +335,12 @@ export async function updateUser(id, patch = {}) {
   }
   if (patch.daily_limit !== undefined) {
     updateFields.daily_limit = Math.min(1000, Math.max(1, Number(patch.daily_limit) || 50));
+  }
+  if (patch.storage_limit_mb !== undefined) {
+    updateFields.storage_limit_mb = Math.min(
+      5120,
+      Math.max(10, Number(patch.storage_limit_mb) || 100)
+    );
   }
   if (patch.expires_at === null) {
     updateFields.expires_at = null;
@@ -406,6 +419,11 @@ export async function updateUser(id, patch = {}) {
       .select('*')
       .single();
     if (error) {
+      if (/storage_limit_mb/i.test(error.message || '')) {
+        throw new Error(
+          'Jalankan migrasi SQL supabase/migrations/005_cache_storage.sql di Supabase terlebih dahulu.'
+        );
+      }
       if (/single_session|session_version/i.test(error.message || '')) {
         throw new Error(
           'Jalankan migrasi SQL supabase/migrations/003_session_control.sql di Supabase terlebih dahulu.'

@@ -10,6 +10,7 @@ create table if not exists public.app_users (
   token_preview text not null,
   is_active boolean not null default true,
   daily_limit integer not null default 50,
+  storage_limit_mb integer not null default 100,
   single_session boolean not null default true,
   session_version integer not null default 1,
   expires_at timestamptz null,
@@ -19,6 +20,9 @@ create table if not exists public.app_users (
 
 alter table public.app_users
   add column if not exists daily_limit integer not null default 50;
+
+alter table public.app_users
+  add column if not exists storage_limit_mb integer not null default 100;
 
 alter table public.app_users
   add column if not exists single_session boolean not null default true;

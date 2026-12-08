@@ -29,6 +29,7 @@ import {
   Megaphone,
   ExternalLink,
   PanelRightOpen,
+  HardDrive,
 } from 'lucide-react';
 import ModelSelector from '@/components/ModelSelector';
 import ChatBox from '@/components/ChatBox';
@@ -995,6 +996,23 @@ export default function ChatWorkspace({
                 <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
               </button>
 
+              <button
+                type="button"
+                className="plus-menu-item"
+                onClick={() => {
+                  setProfileMenuOpen(false);
+                  setLanguageMenuOpen(false);
+                  setSettingsTab('cache');
+                  setSettingsOpen(true);
+                }}
+              >
+                <span className="plus-menu-left">
+                  <HardDrive size={15} />
+                  <span>Cache Storage</span>
+                </span>
+                <ChevronRight size={14} style={{ color: 'var(--text-muted)' }} />
+              </button>
+
               {initialConfig?.adminContactUrl && (
                 <a
                   href={initialConfig.adminContactUrl}
@@ -1329,6 +1347,7 @@ export default function ChatWorkspace({
             onAutoOpenArtifact={handleAutoOpenArtifact}
             onStreamingChange={setIsChatStreaming}
             activeArtifactId={workspaceOpen ? activeArtifact?.id || null : null}
+            authInfo={authInfo}
             onOpenSettings={() => {
               refreshMemories();
               setSettingsTab('settings');
