@@ -113,20 +113,21 @@ export default class OpenAIProvider extends AIProvider {
       signal,
       tools = [],
       executeTool = null,
-      maxToolRounds = 2,
+      maxToolRounds = 6,
     } = options;
 
     let conversation = [...messages];
     let useTools = Array.isArray(tools) && tools.length > 0 && typeof executeTool === 'function';
 
     for (let round = 0; round <= maxToolRounds; round++) {
+      const allowToolsThisRound = useTools && round < maxToolRounds;
       const requestParams = {
         model,
         messages: conversation,
         stream: true,
         ...(typeof temperature === 'number' ? { temperature } : {}),
         ...(typeof maxTokens === 'number' ? { max_tokens: maxTokens } : {}),
-        ...(useTools ? { tools } : {}),
+        ...(allowToolsThisRound ? { tools } : {}),
       };
 
       let stream;
@@ -201,7 +202,7 @@ export default class OpenAIProvider extends AIProvider {
         (tc) => tc.function.name
       );
 
-      if (collectedToolCalls.length === 0 || !useTools || round === maxToolRounds) {
+      if (collectedToolCalls.length === 0 || !allowToolsThisRound) {
         break;
       }
 
@@ -214,14 +215,19 @@ export default class OpenAIProvider extends AIProvider {
         },
       ];
 
-      for (const tc of collectedToolCalls) {
+      const isFinalToolRound = round === maxToolRounds - 1;
+      for (let ti = 0; ti < collectedToolCalls.length; ti += 1) {
+        const tc = collectedToolCalls[ti];
         let parsedArgs = {};
         try {
           parsedArgs = tc.function.arguments ? JSON.parse(tc.function.arguments) : {};
         } catch {
           parsedArgs = {};
         }
-        const toolResult = await executeTool(tc.function.name, parsedArgs);
+        let toolResult = await executeTool(tc.function.name, parsedArgs);
+        if (isFinalToolRound && ti === collectedToolCalls.length - 1) {
+          toolResult = `${String(toolResult)}\n\n[Note: Maximum tool rounds reached. Synthesize all findings above and write your complete final answer for the user now.]`;
+        }
         conversation.push({
           role: 'tool',
           tool_call_id: tc.id,

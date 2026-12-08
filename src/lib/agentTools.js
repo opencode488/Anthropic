@@ -313,22 +313,100 @@ async function runWebSearch(query) {
   return { query: q, results: results.slice(0, 6) };
 }
 
+function extractHtmlDiagnostics(html, baseUrl) {
+  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleMatch ? stripHtmlToText(titleMatch[1]).slice(0, 200) : '';
+
+  const metaDescMatch =
+    html.match(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i) ||
+    html.match(/<meta[^>]+content=["']([^"']*)["'][^>]+name=["']description["']/i);
+  const metaDescription = metaDescMatch ? metaDescMatch[1].trim().slice(0, 300) : '';
+
+  const headings = [];
+  const headingRe = /<(h[1-3])[^>]*>([\s\S]*?)<\/\1>/gi;
+  let hm;
+  while ((hm = headingRe.exec(html)) !== null && headings.length < 15) {
+    const txt = stripHtmlToText(hm[2]);
+    if (txt) headings.push(`${hm[1].toUpperCase()}: ${txt.slice(0, 140)}`);
+  }
+
+  const links = [];
+  const seenLinks = new Set();
+  const linkRe = /<a[^>]+href=["']([^"'#][^"']*)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  let lm;
+  while ((lm = linkRe.exec(html)) !== null && links.length < 25) {
+    let href = lm[1].trim();
+    try {
+      href = new URL(href, baseUrl).toString();
+    } catch {
+      // keep raw href
+    }
+    if (!seenLinks.has(href)) {
+      seenLinks.add(href);
+      links.push({ href: href.slice(0, 200), text: stripHtmlToText(lm[2]).slice(0, 80) });
+    }
+  }
+
+  const imagesWithoutAlt = [];
+  let imageCount = 0;
+  const imgRe = /<img\b([^>]*)>/gi;
+  let im;
+  while ((im = imgRe.exec(html)) !== null) {
+    imageCount += 1;
+    const attrs = im[1];
+    const srcM = attrs.match(/src=["']([^"']+)["']/i);
+    const altM = attrs.match(/alt=["']([^"']*)["']/i);
+    if (!altM || !altM[1].trim()) {
+      imagesWithoutAlt.push(srcM ? srcM[1].slice(0, 120) : '(no src)');
+    }
+  }
+
+  const scripts = [];
+  const scriptRe = /<script[^>]+src=["']([^"']+)["']/gi;
+  let sm;
+  while ((sm = scriptRe.exec(html)) !== null && scripts.length < 20) {
+    scripts.push(sm[1].slice(0, 200));
+  }
+
+  return {
+    title,
+    metaDescription,
+    headings,
+    links,
+    imageCount,
+    imagesMissingAlt: imagesWithoutAlt.slice(0, 10),
+    scripts,
+  };
+}
+
 async function runFetchUrl(rawUrl) {
   const parsed = await assertPublicUrl(rawUrl);
   const res = await fetch(parsed.toString(), {
     headers: { 'User-Agent': 'AgentAI/1.0' },
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(7000),
   });
   if (!res.ok) {
     return { url: parsed.toString(), status: res.status, error: `HTTP ${res.status}` };
   }
   const contentType = res.headers.get('content-type') || '';
   const raw = await res.text();
-  const clean = contentType.includes('html') ? stripHtmlToText(raw) : raw;
+  if (contentType.includes('html')) {
+    const clean = stripHtmlToText(raw);
+    const diagnostics = extractHtmlDiagnostics(raw, parsed.toString());
+    return {
+      url: parsed.toString(),
+      status: res.status,
+      contentType,
+      diagnostics,
+      rawHtmlHead: raw.slice(0, 2500),
+      content: clean.slice(0, 7000),
+    };
+  }
   return {
     url: parsed.toString(),
+    status: res.status,
     contentType,
-    content: clean.slice(0, 8000),
+    content: raw.slice(0, 8000),
   };
 }
 
