@@ -130,7 +130,7 @@ function ScaledPreviewCanvas({
       : 440;
 
   const shouldScaleDesktop =
-    viewportMode === 'desktop' && availWidth > 0 && availWidth < 880;
+    viewportMode === 'desktop' && availWidth > 0 && availWidth < 460;
   const virtualDesktopW = 1024;
   const scale = shouldScaleDesktop ? availWidth / virtualDesktopW : 1;
 

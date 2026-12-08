@@ -39,7 +39,7 @@ export default function ArtifactWorkspace({
 }) {
   const [viewMode, setViewMode] = useState('preview'); // 'preview' | 'code'
   const [viewportMode, setViewportMode] = useState('desktop'); // 'desktop' | 'mobile'
-  const [zoomMode, setZoomMode] = useState('fit'); // 'fit' | '100' | '75' | '50'
+  const [zoomMode, setZoomMode] = useState('100'); // '100' (HD native) | 'fit' | '75' | '50'
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -428,8 +428,8 @@ export default function ArtifactWorkspace({
                   onChange={(e) => setZoomMode(e.target.value)}
                   aria-label="Zoom preview"
                 >
-                  <option value="fit">Fit ({Math.round(frameScale * 100)}%)</option>
-                  <option value="100">100%</option>
+                  <option value="100">HD (100%)</option>
+                  <option value="fit">Fit 1120px ({Math.round((availW < virtualDesktopW ? availW / virtualDesktopW : 1) * 100)}%)</option>
                   <option value="75">75%</option>
                   <option value="50">50%</option>
                 </select>
@@ -475,7 +475,7 @@ export default function ArtifactWorkspace({
                 srcDoc={previewHtmlDoc}
                 title={activeArtifact.title}
               />
-            ) : zoomMode === '100' && availW >= virtualDesktopW ? (
+            ) : zoomMode === '100' ? (
               <iframe
                 className="artifact-web-iframe"
                 sandbox="allow-scripts"
