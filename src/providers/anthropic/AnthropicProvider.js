@@ -102,7 +102,7 @@ export default class AnthropicProvider extends AIProvider {
     const stream = await this.client.messages.create(
       {
         model: model,
-        max_tokens: typeof maxTokens === 'number' ? maxTokens : 4096,
+        max_tokens: typeof maxTokens === 'number' ? maxTokens : 8192,
         ...(typeof temperature === 'number' ? { temperature } : {}),
         system: system,
         messages: filteredMessages,
@@ -111,10 +111,18 @@ export default class AnthropicProvider extends AIProvider {
       { signal }
     );
 
+    let hitTokenLimit = false;
     for await (const chunk of stream) {
       if (chunk.type === 'content_block_delta' && chunk.delta?.text) {
         yield chunk.delta.text;
       }
+      if (chunk.type === 'message_delta' && chunk.delta?.stop_reason === 'max_tokens') {
+        hitTokenLimit = true;
+      }
+    }
+
+    if (hitTokenLimit) {
+      yield '\n\n> **Catatan:** Output mencapai batas panjang maksimal token dan mungkin terpotong. Ketik *"lanjutkan"* atau minta versi yang lebih ringkas.';
     }
   }
 }

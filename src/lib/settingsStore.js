@@ -9,7 +9,7 @@ const DEFAULT_SETTINGS = {
   systemPrompt: '',
   language: 'auto',
   temperature: 0.7,
-  maxTokens: 8192,
+  maxTokens: 16384,
   toolsEnabled: true,
   webSearchEnabled: true,
   memoryEnabled: true,

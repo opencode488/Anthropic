@@ -17,6 +17,7 @@ import {
   ExternalLink,
   Loader2,
   Layers,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   parseDocumentBlock,
@@ -47,8 +48,10 @@ export default function ArtifactWorkspace({
   const [copied, setCopied] = useState(false);
   const [downloadingFmt, setDownloadingFmt] = useState('');
   const [editedCodeMap, setEditedCodeMap] = useState({});
+  const [previewErrorState, setPreviewErrorState] = useState({ docKey: '', message: '' });
 
   const canvasRef = useRef(null);
+  const iframeRef = useRef(null);
   const switcherRef = useRef(null);
   const exportRef = useRef(null);
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
@@ -117,6 +120,45 @@ export default function ArtifactWorkspace({
     return buildArtifactPreviewHtml(
       currentCode,
       activeArtifact.lang,
+      activeArtifact.attachedImages || [],
+      { artifactId: activeArtifact.id }
+    );
+  }, [activeArtifact, currentCode]);
+
+  const previewDocKey = activeArtifact
+    ? `${activeArtifact.id}:${currentCode.length}`
+    : '';
+
+  useEffect(() => {
+    function onMessage(e) {
+      if (e.source !== iframeRef.current?.contentWindow) return;
+      const payload = e.data;
+      if (
+        payload &&
+        payload.type === 'workspace-preview-error' &&
+        payload.artifactId === activeArtifact?.id &&
+        payload.message
+      ) {
+        setPreviewErrorState({
+          docKey: previewDocKey,
+          message: String(payload.message),
+        });
+      }
+    }
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [activeArtifact?.id, previewDocKey]);
+
+  const activePreviewError =
+    previewErrorState.docKey === previewDocKey ? previewErrorState.message : '';
+
+  const exportHtmlDoc = useMemo(() => {
+    if (!activeArtifact || activeArtifact.kind !== 'web' || activeArtifact.isStreaming) {
+      return '';
+    }
+    return buildArtifactPreviewHtml(
+      currentCode,
+      activeArtifact.lang,
       activeArtifact.attachedImages || []
     );
   }, [activeArtifact, currentCode]);
@@ -154,7 +196,7 @@ export default function ArtifactWorkspace({
           ? 'text/html;charset=utf-8'
           : 'text/plain;charset=utf-8';
     const contentToSave =
-      activeArtifact.kind === 'web' && previewHtmlDoc ? previewHtmlDoc : currentCode;
+      activeArtifact.kind === 'web' && exportHtmlDoc ? exportHtmlDoc : currentCode;
     const blob = new Blob([contentToSave], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -168,8 +210,9 @@ export default function ArtifactWorkspace({
   };
 
   const handleOpenNewTab = () => {
-    if (!previewHtmlDoc) return;
-    const blob = new Blob([previewHtmlDoc], { type: 'text/html;charset=utf-8' });
+    const htmlDoc = exportHtmlDoc || previewHtmlDoc;
+    if (!htmlDoc) return;
+    const blob = new Blob([htmlDoc], { type: 'text/html;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     window.open(url, '_blank', 'noopener,noreferrer');
     setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -487,43 +530,58 @@ export default function ArtifactWorkspace({
             </pre>
           </div>
         ) : activeArtifact.kind === 'web' ? (
-          <div className="artifact-web-canvas">
-            {viewportMode === 'mobile' ? (
-              <iframe
-                className="artifact-web-iframe mobile"
-                sandbox="allow-scripts"
-                srcDoc={previewHtmlDoc}
-                title={activeArtifact.title}
-              />
-            ) : zoomMode === '100' ? (
-              <iframe
-                className="artifact-web-iframe"
-                sandbox="allow-scripts"
-                srcDoc={previewHtmlDoc}
-                title={activeArtifact.title}
-              />
-            ) : (
-              <div
-                className="artifact-web-scaled-wrap"
-                style={{
-                  width: `${Math.floor((zoomMode === '100' ? Math.max(availW, virtualDesktopW) : virtualDesktopW) * frameScale)}px`,
-                  height: `${availH}px`,
-                }}
-              >
+          <div className="artifact-web-stage">
+            {(activeArtifact.isTruncated || activePreviewError) && (
+              <div className="artifact-warning-bar" role="status">
+                <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                <span>
+                  {activeArtifact.isTruncated
+                    ? 'Output kode HTML terpotong sebelum selesai (tag penutup atau <script> belum lengkap). Ketik "lanjutkan" atau minta AI kirim ulang versi utuh.'
+                    : `Error JavaScript di Preview: ${activePreviewError}`}
+                </span>
+              </div>
+            )}
+            <div className="artifact-web-canvas">
+              {viewportMode === 'mobile' ? (
                 <iframe
-                  className="artifact-web-iframe"
-                  style={{
-                    width: `${zoomMode === '100' ? Math.max(availW, virtualDesktopW) : virtualDesktopW}px`,
-                    height: `${Math.max(320, Math.round(availH / frameScale))}px`,
-                    transform: `scale(${frameScale})`,
-                    transformOrigin: 'top left',
-                  }}
-                  sandbox="allow-scripts"
+                  ref={iframeRef}
+                  className="artifact-web-iframe mobile"
+                  sandbox="allow-scripts allow-downloads allow-modals allow-popups"
                   srcDoc={previewHtmlDoc}
                   title={activeArtifact.title}
                 />
-              </div>
-            )}
+              ) : zoomMode === '100' ? (
+                <iframe
+                  ref={iframeRef}
+                  className="artifact-web-iframe"
+                  sandbox="allow-scripts allow-downloads allow-modals allow-popups"
+                  srcDoc={previewHtmlDoc}
+                  title={activeArtifact.title}
+                />
+              ) : (
+                <div
+                  className="artifact-web-scaled-wrap"
+                  style={{
+                    width: `${Math.floor((zoomMode === '100' ? Math.max(availW, virtualDesktopW) : virtualDesktopW) * frameScale)}px`,
+                    height: `${availH}px`,
+                  }}
+                >
+                  <iframe
+                    ref={iframeRef}
+                    className="artifact-web-iframe"
+                    style={{
+                      width: `${zoomMode === '100' ? Math.max(availW, virtualDesktopW) : virtualDesktopW}px`,
+                      height: `${Math.max(320, Math.round(availH / frameScale))}px`,
+                      transform: `scale(${frameScale})`,
+                      transformOrigin: 'top left',
+                    }}
+                    sandbox="allow-scripts allow-downloads allow-modals allow-popups"
+                    srcDoc={previewHtmlDoc}
+                    title={activeArtifact.title}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         ) : activeArtifact.kind === 'document' && parsedDoc ? (
           <div className="artifact-doc-canvas">

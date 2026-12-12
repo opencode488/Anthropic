@@ -22,6 +22,10 @@ import {
   GitBranch,
 } from 'lucide-react';
 import { highlightCode } from '@/lib/syntaxHighlight';
+import {
+  buildArtifactPreviewHtml,
+  resolveAttachedImagesForArtifact,
+} from '@/lib/artifacts';
 import DocumentCard from '@/components/DocumentCard';
 import MermaidDiagram from '@/components/MermaidDiagram';
 import InteractiveChart, {
@@ -29,51 +33,7 @@ import InteractiveChart, {
   tableToChartSpec,
 } from '@/components/InteractiveChart';
 
-function resolveAttachedImages(code, attachedImages = []) {
-  if (!Array.isArray(attachedImages) || attachedImages.length === 0) {
-    return code;
-  }
-  let resolved = String(code || '');
-  attachedImages.forEach((img, idx) => {
-    if (!img?.dataUrl) return;
-    const tokenRe = new RegExp(`attached-image-${idx + 1}\\b`, 'gi');
-    resolved = resolved.replace(tokenRe, img.dataUrl);
-    if (img.name) {
-      const escapedName = img.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-      resolved = resolved.replace(
-        new RegExp(`(["'])([^"']*\\/)?${escapedName}\\1`, 'gi'),
-        `$1${img.dataUrl}$1`
-      );
-    }
-  });
-  if (attachedImages[0]?.dataUrl) {
-    resolved = resolved.replace(
-      /(["'])(?:\.?\/)?(?:images?\/|assets?\/)?logo\.(?:png|jpe?g|webp|svg|gif)\1/gi,
-      `$1${attachedImages[0].dataUrl}$1`
-    );
-  }
-  return resolved;
-}
-
-function buildPreviewHtml(code, lang, attachedImages = []) {
-  const hydrated = resolveAttachedImages(code, attachedImages);
-  if (lang === 'svg') {
-    return `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8" /><style>html,body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#ffffff;overflow:auto;}svg{max-width:100%;height:auto;}</style></head>
-<body>${hydrated}</body>
-</html>`;
-  }
-  const trimmed = hydrated.trim();
-  if (/^<!doctype/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) {
-    return hydrated;
-  }
-  return `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
-<body>${hydrated}</body>
-</html>`;
-}
+// Shared image/HTML hydration helpers imported from @/lib/artifacts
 
 function ThinkingBlock({ text, isStreaming = false }) {
   const [open, setOpen] = useState(false);
@@ -149,7 +109,7 @@ function ScaledPreviewCanvas({
               : 'md-preview-frame mobile'
           }
           style={!isFullscreen ? { height: `${targetHeight}px` } : undefined}
-          sandbox="allow-scripts"
+          sandbox="allow-scripts allow-downloads allow-modals allow-popups"
           srcDoc={previewDoc}
           title={isFullscreen ? 'Fullscreen Mobile Web Preview' : 'Mobile Live Web Preview'}
         />
@@ -171,7 +131,7 @@ function ScaledPreviewCanvas({
               transform: `scale(${scale})`,
               transformOrigin: 'top left',
             }}
-            sandbox="allow-scripts"
+            sandbox="allow-scripts allow-downloads allow-modals allow-popups"
             srcDoc={previewDoc}
             title={isFullscreen ? 'Fullscreen Desktop Web Preview' : 'Desktop Live Web Preview'}
           />
@@ -182,7 +142,7 @@ function ScaledPreviewCanvas({
             isFullscreen ? 'md-preview-fullscreen-frame' : 'md-preview-frame'
           }
           style={!isFullscreen ? { height: `${targetHeight}px` } : undefined}
-          sandbox="allow-scripts"
+          sandbox="allow-scripts allow-downloads allow-modals allow-popups"
           srcDoc={previewDoc}
           title={isFullscreen ? 'Fullscreen Live Web Preview' : 'Live Web Preview'}
         />
@@ -326,7 +286,7 @@ function CodeBlock({
   const previewDoc = useMemo(
     () =>
       (previewOpen || fullscreenOpen) && canPreview
-        ? buildPreviewHtml(code, langLower, attachedImages)
+        ? buildArtifactPreviewHtml(code, langLower, attachedImages)
         : '',
     [previewOpen, fullscreenOpen, canPreview, code, langLower, attachedImages]
   );
@@ -355,7 +315,7 @@ function CodeBlock({
   const handleDownloadCode = () => {
     const ext = langLower === 'svg' ? 'svg' : 'html';
     const mime = langLower === 'svg' ? 'image/svg+xml;charset=utf-8' : 'text/html;charset=utf-8';
-    const exportSource = resolveAttachedImages(code, attachedImages);
+    const exportSource = resolveAttachedImagesForArtifact(code, attachedImages);
     const blob = new Blob([exportSource], { type: mime });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1127,7 +1087,7 @@ export default function MarkdownRenderer({
     }
 
     const chunk = part.value;
-    const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g;
+    const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?[ \t]*```(?=[ \t]*(?:\r?\n|$))/g;
     let lastIndex = 0;
     let match;
 
@@ -1142,7 +1102,7 @@ export default function MarkdownRenderer({
       segments.push({
         type: 'code',
         language: match[1] || 'text',
-        value: match[2].replace(/\n$/, ''),
+        value: (match[2] ?? '').replace(/\r?\n$/, ''),
         isStreaming: false,
         key: `code-${segIdx++}`,
       });

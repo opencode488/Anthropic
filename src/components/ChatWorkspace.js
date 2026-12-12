@@ -133,7 +133,7 @@ export default function ChatWorkspace({
       systemPrompt: '',
       language: 'auto',
       temperature: 0.7,
-      maxTokens: 4096,
+      maxTokens: 16384,
       toolsEnabled: true,
       webSearchEnabled: true,
       memoryEnabled: true,

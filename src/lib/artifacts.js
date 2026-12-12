@@ -77,7 +77,7 @@ function extractCodeTitle(lang, code) {
   return labelMap[key] || `Kode ${(lang || 'text').toUpperCase()}`;
 }
 
-function resolveAttachedImagesForArtifact(code, attachedImages = []) {
+export function resolveAttachedImagesForArtifact(code, attachedImages = []) {
   if (!Array.isArray(attachedImages) || attachedImages.length === 0) {
     return code;
   }
@@ -103,7 +103,79 @@ function resolveAttachedImagesForArtifact(code, attachedImages = []) {
   return resolved;
 }
 
-export function buildArtifactPreviewHtml(code, lang, attachedImages = []) {
+function buildSandboxBridgeScript(artifactId = '') {
+  const safeArtifactId = JSON.stringify(String(artifactId || '')).replace(/</g, '\\u003c');
+  const errorBridge = artifactId
+    ? `
+    function reportErr(msg) {
+      try {
+        if (!msg) return;
+        window.parent.postMessage({ type: 'workspace-preview-error', artifactId: ${safeArtifactId}, message: String(msg).slice(0, 320) }, '*');
+      } catch (e) {}
+    }
+    window.addEventListener('error', function (ev) {
+      var detail = ev && (ev.message || (ev.target && (ev.target.src || ev.target.href) ? 'Gagal memuat resource: ' + (ev.target.src || ev.target.href) : ''));
+      if (detail) reportErr(detail);
+    }, true);
+    window.addEventListener('unhandledrejection', function (ev) {
+      var reason = ev && ev.reason;
+      reportErr(reason && (reason.message || String(reason)) || 'Unhandled Promise rejection');
+    });`
+    : '';
+
+  return `<script data-workspace-bridge="true">
+(function () {
+  function createMemStorage() {
+    var store = Object.create(null);
+    return {
+      get length() { return Object.keys(store).length; },
+      clear: function () { store = Object.create(null); },
+      getItem: function (k) { k = String(k); return Object.prototype.hasOwnProperty.call(store, k) ? store[k] : null; },
+      key: function (i) { var keys = Object.keys(store); return keys[i] || null; },
+      removeItem: function (k) { delete store[String(k)]; },
+      setItem: function (k, v) { store[String(k)] = String(v); }
+    };
+  }
+  ['localStorage', 'sessionStorage'].forEach(function (prop) {
+    try {
+      void window[prop];
+    } catch (e) {
+      try {
+        Object.defineProperty(window, prop, { value: createMemStorage(), configurable: true });
+      } catch (err) {}
+    }
+  });
+  try {
+    void document.cookie;
+  } catch (e) {
+    var cookieJar = '';
+    try {
+      Object.defineProperty(document, 'cookie', {
+        configurable: true,
+        get: function () { return cookieJar; },
+        set: function (v) { cookieJar = String(v || ''); }
+      });
+    } catch (err) {}
+  }${errorBridge}
+})();
+</script>`;
+}
+
+function injectBridgeIntoHtml(html, bridgeTag) {
+  if (!bridgeTag) return html;
+  if (/<head\b[^>]*>/i.test(html)) {
+    return html.replace(/<head\b[^>]*>/i, (m) => `${m}\n${bridgeTag}`);
+  }
+  if (/<html\b[^>]*>/i.test(html)) {
+    return html.replace(/<html\b[^>]*>/i, (m) => `${m}\n<head>${bridgeTag}</head>`);
+  }
+  if (/<body\b[^>]*>/i.test(html)) {
+    return html.replace(/<body\b[^>]*>/i, (m) => `<head>${bridgeTag}</head>\n${m}`);
+  }
+  return `${bridgeTag}\n${html}`;
+}
+
+export function buildArtifactPreviewHtml(code, lang, attachedImages = [], options = {}) {
   const hydrated = resolveAttachedImagesForArtifact(code, attachedImages);
   if (lang === 'svg') {
     return `<!DOCTYPE html>
@@ -113,14 +185,30 @@ export function buildArtifactPreviewHtml(code, lang, attachedImages = []) {
 </html>`;
   }
   const trimmed = hydrated.trim();
+  const bridgeTag = buildSandboxBridgeScript(options?.artifactId || '');
   if (/^<!doctype/i.test(trimmed) || /^<html[\s>]/i.test(trimmed)) {
-    return hydrated;
+    return injectBridgeIntoHtml(hydrated, bridgeTag);
   }
   return `<!DOCTYPE html>
 <html>
-<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" /></head>
+<head><meta charset="utf-8" /><meta name="viewport" content="width=device-width,initial-scale=1" />${bridgeTag}</head>
 <body>${hydrated}</body>
 </html>`;
+}
+
+function detectTruncatedArtifact(kind, lang, code, unclosed, isStreaming) {
+  if (isStreaming) return false;
+  if (unclosed) return true;
+  if (kind === 'web' && lang !== 'svg') {
+    const lower = String(code || '').toLowerCase();
+    const openScripts = (lower.match(/<script\b/g) || []).length;
+    const closeScripts = (lower.match(/<\/script\s*>/g) || []).length;
+    if (openScripts > closeScripts) return true;
+    if ((/^<!doctype/i.test(lower.trim()) || /<html\b/.test(lower)) && !/<\/html\s*>/.test(lower)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function isWorkspaceArtifactLang() {
@@ -150,27 +238,29 @@ export function extractArtifactsFromMessages(messages = [], isLoading = false) {
       .replace(/<think>[\s\S]*$/g, '');
 
     const blocks = [];
-    const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*?)```/g;
+    const fenceRegex = /```([a-zA-Z0-9_+-]*)[ \t]*\r?\n(?:([\s\S]*?)\r?\n)?[ \t]*```(?=[ \t]*(?:\r?\n|$))/g;
     let lastIndex = 0;
     let match;
 
     while ((match = fenceRegex.exec(cleaned)) !== null) {
       blocks.push({
         lang: String(match[1] || 'text').trim().toLowerCase(),
-        code: match[2].replace(/\n$/, ''),
+        code: (match[2] ?? '').replace(/\r?\n$/, ''),
         streaming: false,
+        unclosed: false,
       });
       lastIndex = fenceRegex.lastIndex;
     }
 
     if (lastIndex < cleaned.length) {
       const remaining = cleaned.slice(lastIndex);
-      const openFence = remaining.match(/```([a-zA-Z0-9_+-]*)[ \t]*\n([\s\S]*)$/);
+      const openFence = remaining.match(/```([a-zA-Z0-9_+-]*)[ \t]*\r?\n([\s\S]*)$/);
       if (openFence) {
         blocks.push({
           lang: String(openFence[1] || 'text').trim().toLowerCase(),
           code: openFence[2],
           streaming: isLastMsgStreaming,
+          unclosed: true,
         });
       }
     }
@@ -209,16 +299,24 @@ export function extractArtifactsFromMessages(messages = [], isLoading = false) {
         subtitle = 'Chart';
       }
 
+      const resolvedLang = blk.lang || 'text';
       artifacts.push({
         id,
         msgIndex,
         blockIdx,
         kind,
-        lang: blk.lang || 'text',
+        lang: resolvedLang,
         code: blk.code,
         title,
         subtitle,
         isStreaming: blk.streaming,
+        isTruncated: detectTruncatedArtifact(
+          kind,
+          resolvedLang,
+          blk.code,
+          Boolean(blk.unclosed),
+          blk.streaming
+        ),
         attachedImages,
       });
     });

@@ -19,7 +19,7 @@ export default class OpenAIProvider extends AIProvider {
     if (this.validateConnection()) {
       this.client = new OpenAI({
         apiKey: this.apiKey || 'no-api-key',
-        timeout: 55000,
+        timeout: 110000,
         ...(this.baseURL ? { baseURL: this.baseURL } : {}),
         ...(!this.apiKey ? { defaultHeaders: { Authorization: null } } : {}),
       });
@@ -134,11 +134,21 @@ export default class OpenAIProvider extends AIProvider {
       try {
         stream = await this.client.chat.completions.create(requestParams, { signal });
       } catch (err) {
-        // Fallback if a specific gateway model rejects `tools`
-        if (useTools && (err?.status === 400 || err?.status === 422)) {
-          useTools = false;
+        // Fallback if a specific gateway model rejects `tools` or high `max_tokens`
+        if (err?.status === 400 || err?.status === 422) {
+          const msg = String(err?.message || '').toLowerCase();
           const fallbackParams = { ...requestParams };
-          delete fallbackParams.tools;
+          let retried = false;
+          if (msg.includes('max_tokens') || msg.includes('max_completion_tokens')) {
+            delete fallbackParams.max_tokens;
+            retried = true;
+          }
+          if (useTools && (!retried || msg.includes('tool'))) {
+            useTools = false;
+            delete fallbackParams.tools;
+            retried = true;
+          }
+          if (!retried) throw err;
           stream = await this.client.chat.completions.create(fallbackParams, { signal });
         } else {
           throw err;
@@ -148,9 +158,14 @@ export default class OpenAIProvider extends AIProvider {
       const toolCallsByIndex = new Map();
       let assistantText = '';
       let isThinking = false;
+      let finishReason = null;
 
       for await (const chunk of stream) {
-        const delta = chunk.choices?.[0]?.delta;
+        const choice = chunk.choices?.[0];
+        if (choice?.finish_reason) {
+          finishReason = choice.finish_reason;
+        }
+        const delta = choice?.delta;
         if (!delta) continue;
 
         const reasoningChunk = delta.reasoning_content || delta.reasoning || '';
@@ -203,6 +218,9 @@ export default class OpenAIProvider extends AIProvider {
       );
 
       if (collectedToolCalls.length === 0 || !allowToolsThisRound) {
+        if (finishReason === 'length') {
+          yield '\n\n> **Catatan:** Output mencapai batas panjang maksimal token dan mungkin terpotong. Ketik *"lanjutkan"* atau minta versi yang lebih ringkas.';
+        }
         break;
       }
 
